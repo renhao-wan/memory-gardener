@@ -1,4 +1,6 @@
 export const TYPES = ['user', 'feedback', 'project', 'reference'];
+// 文件名/name 的合法形态：小写字母数字，单词间单个连字符，首尾无连字符。
+export const KEBAB_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const INDEX_LINE_MAX = 150;
 export const PLACEHOLDER_DESCRIPTION = '（待补充描述）';
 export const AS_OF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;

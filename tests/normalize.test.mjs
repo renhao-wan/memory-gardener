@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planNormalize, applyNormalizePlan } from '../scripts/lib/normalize-plan.mjs';
+import { collectFindings } from '../scripts/lib/rules.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -261,4 +262,176 @@ test('normalize 对不存在的目录静默退出 0', (t) => {
   assert.equal(r.code, 0);
   const parsed = JSON.parse(r.out);
   assert.deepEqual(parsed.output, []);
+});
+
+// ---- C1：两源规范到同一目标，全部进 unresolved，不覆盖、不丢数据 ----
+
+test('C1 两个文件规范到同一目标时都进 unresolved 且不丢数据', (t) => {
+  const dir = makeDir(t, {
+    'feedback_a-b.md':
+      '---\nname: feedback_a-b\ndescription: BBB\nmetadata:\n  type: feedback\n---\n\nBBB 正文',
+    'feedback_a_b.md':
+      '---\nname: feedback_a_b\ndescription: AAA\nmetadata:\n  type: feedback\n---\n\nAAA 正文',
+    'MEMORY.md':
+      '- [b](feedback_a-b.md) — BBB\n- [a](feedback_a_b.md) — AAA\n',
+  });
+  const plan = planNormalize(dir);
+  assert.equal(plan.renames.length, 0);
+  const files = plan.unresolved.map((u) => u.file).sort();
+  assert.deepEqual(files, ['feedback_a-b.md', 'feedback_a_b.md']);
+  for (const u of plan.unresolved) assert.ok(u.reason.includes('同一目标名'));
+
+  applyNormalizePlan(dir, plan);
+  const after = readdirSync(dir);
+  assert.ok(after.includes('feedback_a-b.md'));
+  assert.ok(after.includes('feedback_a_b.md'));
+  assert.ok(readFileSync(join(dir, 'feedback_a-b.md'), 'utf8').includes('BBB'));
+  assert.ok(readFileSync(join(dir, 'feedback_a_b.md'), 'utf8').includes('AAA'));
+});
+
+test('C1 apply 阶段目标重复时跳过第二条改名，不静默覆盖', (t) => {
+  // 目标 x-y.md 初始不存在，两个源都规范到它；旧实现会先改成 x-y.md 再被第二个覆盖。
+  const dir = makeDir(t, {
+    'x_y.md': '---\nname: x_y\ndescription: AAA\nmetadata:\n  type: feedback\n---\n\nAAA',
+    'x__y.md': '---\nname: x__y\ndescription: BBB\nmetadata:\n  type: feedback\n---\n\nBBB',
+    'MEMORY.md': '',
+  });
+  const plan = {
+    renames: [
+      { from: 'x_y.md', to: 'x-y.md' },
+      { from: 'x__y.md', to: 'x-y.md' },
+    ],
+    frontmatterFixes: [],
+    unresolved: [],
+  };
+  applyNormalizePlan(dir, plan);
+  const after = readdirSync(dir).filter((f) => f !== 'MEMORY.md' && !f.includes('.bak-'));
+  assert.equal(after.length, 2, `应保留两个源文件，实际：${after.join(', ')}`);
+  const text = after.map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+  assert.ok(text.includes('AAA'));
+  assert.ok(text.includes('BBB'));
+});
+
+test('C1 仅改名、无 frontmatter 改动的源文件也备份', (t) => {
+  const dir = makeDir(t, {
+    'feedback_old_name.md':
+      '---\nname: feedback-old-name\ndescription: x\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md': '- [a](feedback_old_name.md) — x\n',
+  });
+  const before = readFileSync(join(dir, 'feedback_old_name.md'), 'utf8');
+  const plan = planNormalize(dir);
+  assert.equal(plan.frontmatterFixes[0].needsRewrite, false);
+  applyNormalizePlan(dir, plan);
+  const baks = readdirSync(dir).filter((f) =>
+    f.startsWith('feedback_old_name.md.bak-'),
+  );
+  assert.equal(baks.length, 1);
+  assert.equal(readFileSync(join(dir, baks[0]), 'utf8'), before);
+});
+
+// ---- I1：引用方进 unresolved 时链接也要更新 ----
+
+test('I1 引用方进 unresolved 时其链接仍被更新', (t) => {
+  const dir = makeDir(t, {
+    'feedback_old_name.md':
+      '---\nname: feedback_old_name\ndescription: 旧\nmetadata:\n  type: feedback\n---\n\n正文',
+    // notes-misc 无 frontmatter，推断不出 type → unresolved。
+    'notes-misc.md': '见 [[feedback_old_name]] 与 [链接](feedback_old_name.md)。\n',
+    'MEMORY.md': '- [old](feedback_old_name.md) — 旧\n',
+  });
+  const plan = planNormalize(dir);
+  assert.ok(plan.unresolved.some((u) => u.file === 'notes-misc.md'));
+  applyNormalizePlan(dir, plan);
+  const text = readFileSync(join(dir, 'notes-misc.md'), 'utf8');
+  assert.ok(text.includes('[[feedback-old-name]]'));
+  assert.ok(text.includes('](feedback-old-name.md)'));
+  assert.ok(!text.includes('feedback_old_name'));
+});
+
+// ---- I2：链接变体 ----
+
+test('I2 链接变体全部按 basename 替换并保留原形式', (t) => {
+  const dir = makeDir(t, {
+    'feedback_a_b.md':
+      '---\nname: feedback_a_b\ndescription: x\nmetadata:\n  type: feedback\n---\n\n正文',
+    'notes.md':
+      '---\nname: notes\ndescription: x\nmetadata:\n  type: feedback\n---\n\n' +
+      '- [dot](./feedback_a_b.md)\n' +
+      '- [anchor](feedback_a_b.md#sec)\n' +
+      '- [angle](<feedback_a_b.md>)\n' +
+      '- [encoded](feedback%5Fa%5Fb.md)\n' +
+      '- [sub](sub/feedback_a_b.md)\n' +
+      '- [ext](https://example.com/feedback_a_b.md)\n' +
+      '- [[feedback_a_b#sec]]\n',
+    'MEMORY.md': '- [a](feedback_a_b.md) — x\n',
+  });
+  applyNormalizePlan(dir, planNormalize(dir));
+  const text = readFileSync(join(dir, 'notes.md'), 'utf8');
+  assert.ok(text.includes('[dot](./feedback-a-b.md)'));
+  assert.ok(text.includes('[anchor](feedback-a-b.md#sec)'));
+  assert.ok(text.includes('[angle](<feedback-a-b.md>)'));
+  assert.ok(text.includes('[encoded](feedback-a-b.md)'));
+  assert.ok(text.includes('[sub](sub/feedback-a-b.md)'));
+  assert.ok(text.includes('[ext](https://example.com/feedback_a_b.md)'));
+  assert.ok(text.includes('[[feedback-a-b#sec]]'));
+  assert.ok(!text.includes('./feedback_a_b'));
+  assert.ok(!text.includes('(feedback_a_b.md'));
+  assert.ok(!text.includes('<feedback_a_b.md>'));
+  assert.ok(!text.includes('feedback%5Fa%5Fb'));
+  assert.ok(!text.includes('sub/feedback_a_b'));
+});
+
+// ---- I3：改名失败时 frontmatter 不得先改 ----
+
+test('I3 改名失败时 frontmatter 与文件名都保持原样', (t) => {
+  const dir = makeDir(t, {
+    'feedback_a_b.md':
+      '---\nname: feedback_a_b\ndescription: x\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md': '- [a](feedback_a_b.md) — x\n',
+  });
+  const before = readFileSync(join(dir, 'feedback_a_b.md'), 'utf8');
+  const plan = planNormalize(dir);
+  const failingRename = () => {
+    const err = new Error('EPERM: operation not permitted');
+    err.code = 'EPERM';
+    throw err;
+  };
+  assert.throws(() => applyNormalizePlan(dir, plan, { renameFile: failingRename }));
+  assert.ok(readdirSync(dir).includes('feedback_a_b.md'));
+  assert.equal(readFileSync(join(dir, 'feedback_a_b.md'), 'utf8'), before);
+  assert.ok(!readFileSync(join(dir, 'feedback_a_b.md'), 'utf8').includes('name: feedback-a-b'));
+});
+
+// ---- I4：双下划线 / 大写也能规范，且规范后 tidy 无 error ----
+
+test('I4 双下划线与大写文件名规范为 kebab 且 tidy 无 error', (t) => {
+  const dir = makeDir(t, {
+    'feedback_a__b.md':
+      '---\nname: feedback_a__b\ndescription: x\nmetadata:\n  type: feedback\n---\n\n正文',
+    'Feedback_Mixed_Case.md':
+      '---\nname: Feedback_Mixed_Case\ndescription: y\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md':
+      '- [a](feedback_a__b.md) — x\n- [m](Feedback_Mixed_Case.md) — y\n',
+  });
+  const plan = planNormalize(dir);
+  assert.deepEqual(
+    plan.renames.map((r) => r.to).sort(),
+    ['feedback-a-b.md', 'feedback-mixed-case.md'],
+  );
+  applyNormalizePlan(dir, plan);
+  const files = readdirSync(dir);
+  assert.ok(files.includes('feedback-a-b.md'));
+  assert.ok(files.includes('feedback-mixed-case.md'));
+  const errors = collectFindings(dir).filter((f) => f.level === 'error');
+  assert.deepEqual(errors, []);
+});
+
+test('I4 规范后仍不合法的文件名进 unresolved', (t) => {
+  const dir = makeDir(t, {
+    'feedback_中文.md': '---\nname: feedback_中文\ndescription: x\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md': '',
+  });
+  const plan = planNormalize(dir);
+  assert.ok(plan.unresolved.some((u) => u.file === 'feedback_中文.md'));
+  assert.equal(plan.renames.length, 0);
 });

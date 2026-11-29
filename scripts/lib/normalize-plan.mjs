@@ -15,6 +15,7 @@ import {
   isValidDate,
   TYPES,
   PLACEHOLDER_DESCRIPTION,
+  KEBAB_RE,
 } from './canonical.mjs';
 
 const MEMORY_MD = 'MEMORY.md';
@@ -235,19 +236,72 @@ export function computeFrontmatterRewrite(text, fix) {
   return bom + source.slice(0, open[0].length) + joinKeepEol(entries) + rest.slice(close.index);
 }
 
+// 文件名 → kebab：下划线转连字符、折连续连字符、全小写、去首尾连字符。
+// 仍不合法（如含中文、空格）时返回 null，交给人工确认，不猜。
+function kebabName(base) {
+  const next = base
+    .replace(/_/g, '-')
+    .replace(/-+/g, '-')
+    .toLowerCase()
+    .replace(/^-+|-+$/g, '');
+  return KEBAB_RE.test(next) ? next : null;
+}
+
+// ---- 链接目标规范化：去 <> 包裹、去 #锚点、URL 解码，取 basename 查 map，
+// ---- 命中后按原形式（目录前缀、./、锚点、<>）拼回。返回 null 表示不改。
+
+function mapLinkTarget(raw, renameMap) {
+  let value = raw;
+  let angled = false;
+  if (value.startsWith('<') && value.endsWith('>')) {
+    angled = true;
+    value = value.slice(1, -1);
+  }
+  // 外部链接不是记忆文件引用，跳过。
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith('//')) return null;
+  const hash = value.indexOf('#');
+  const path = hash === -1 ? value : value.slice(0, hash);
+  const anchor = hash === -1 ? '' : value.slice(hash);
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    decoded = path; // 非法百分号编码，按原文处理
+  }
+  const slash = decoded.lastIndexOf('/');
+  const dir = slash === -1 ? '' : decoded.slice(0, slash + 1);
+  const base = slash === -1 ? decoded : decoded.slice(slash + 1);
+  const to = renameMap.get(base);
+  if (!to) return null;
+  const next = `${dir}${to}${anchor}`;
+  return angled ? `<${next}>` : next;
+}
+
+function mapWikiTarget(raw, renameMap) {
+  const value = raw.trim();
+  const hash = value.indexOf('#');
+  const body = hash === -1 ? value : value.slice(0, hash);
+  const anchor = hash === -1 ? '' : value.slice(hash);
+  const slash = body.lastIndexOf('/');
+  const dir = slash === -1 ? '' : body.slice(0, slash + 1);
+  const base = slash === -1 ? body : body.slice(slash + 1);
+  const hasExt = base.endsWith('.md');
+  const to = renameMap.get(hasExt ? base : `${base}.md`);
+  if (!to) return null;
+  const newBase = hasExt ? to : to.replace(/\.md$/, '');
+  return `${dir}${newBase}${anchor}`;
+}
+
 // 改名后同步索引链接与 [[wikilink]]。单遍扫描，避免 a→b、c→a 这类链式替换互相级联。
 export function rewriteLinks(text, renameMap) {
   if (!renameMap || renameMap.size === 0) return text;
-  const indexed = text.replace(/\]\(([^)\r\n]+\.md)\)/g, (whole, file) => {
-    const to = renameMap.get(file);
+  const indexed = text.replace(/\]\(([^)\r\n]+)\)/g, (whole, target) => {
+    const to = mapLinkTarget(target, renameMap);
     return to ? `](${to})` : whole;
   });
   return indexed.replace(/\[\[([^\]\r\n]+)\]\]/g, (whole, target) => {
-    const trimmed = target.trim();
-    const bare = trimmed.replace(/\.md$/, '');
-    const to = renameMap.get(`${bare}.md`);
-    if (!to) return whole;
-    return `[[${trimmed.endsWith('.md') ? to : to.replace(/\.md$/, '')}]]`;
+    const to = mapWikiTarget(target, renameMap);
+    return to ? `[[${to}]]` : whole;
   });
 }
 
@@ -274,6 +328,16 @@ export function planNormalize(memoryDir) {
     return { renames, frontmatterFixes, unresolved };
   }
   const nameSet = new Set(files);
+  // 统计改名目标出现次数：两个源规范到同一目标会互相覆盖，全部不执行，交人工处理。
+  const targetCount = new Map();
+  for (const file of files) {
+    const base = file.replace(/\.md$/, '');
+    const kebabBase = kebabName(base);
+    if (kebabBase && `${kebabBase}.md` !== file) {
+      const target = `${kebabBase}.md`;
+      targetCount.set(target, (targetCount.get(target) ?? 0) + 1);
+    }
+  }
 
   for (const file of files) {
     const text = readText(join(memoryDir, file));
@@ -294,7 +358,11 @@ export function planNormalize(memoryDir) {
     }
 
     const base = file.replace(/\.md$/, '');
-    const kebabBase = base.replace(/_/g, '-');
+    const kebabBase = kebabName(base);
+    if (!kebabBase) {
+      unresolved.push({ file, reason: '文件名无法规范为 kebab-case，需人工改名' });
+      continue;
+    }
     const meta =
       frontmatter.metadata && typeof frontmatter.metadata === 'object'
         ? frontmatter.metadata
@@ -309,6 +377,13 @@ export function planNormalize(memoryDir) {
 
     const targetFile = `${kebabBase}.md`;
     if (targetFile !== file) {
+      if (targetCount.get(targetFile) > 1) {
+        unresolved.push({
+          file,
+          reason: `多个文件规范到同一目标名：${targetFile}`,
+        });
+        continue;
+      }
       if (nameSet.has(targetFile)) {
         unresolved.push({ file, reason: `目标文件名已存在：${targetFile}` });
         continue;
@@ -343,58 +418,88 @@ export function planNormalize(memoryDir) {
   return { renames, frontmatterFixes, unresolved };
 }
 
-export function applyNormalizePlan(memoryDir, plan) {
+export function applyNormalizePlan(
+  memoryDir,
+  plan,
+  { renameFile = renameSync, copyFile = copyFileSync, writeFile = writeFileSync } = {},
+) {
   const changes = [];
   const renames = Array.isArray(plan?.renames) ? plan.renames : [];
   const fixes = Array.isArray(plan?.frontmatterFixes) ? plan.frontmatterFixes : [];
   if (!isDirectory(memoryDir)) return { changes };
 
-  // 先确定哪些改名真的能执行（目标不存在），链接替换只认这些。
-  const executed = renames.filter(
-    (r) => existsSync(join(memoryDir, r.from)) && !existsSync(join(memoryDir, r.to)),
-  );
-  const executedMap = new Map(executed.map((r) => [r.from, r.to]));
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backup = (path) => copyFileSync(path, `${path}.bak-${stamp}`);
+  // 同一路径只备份一次，保留最早的原始内容；改名与后续改写会落在不同路径上。
+  const backedUp = new Set();
+  const backup = (path) => {
+    if (backedUp.has(path)) return;
+    backedUp.add(path);
+    copyFile(path, `${path}.bak-${stamp}`);
+  };
+
+  // 先确定哪些改名真的能执行：源存在、目标不存在、目标未被本轮其他改名占用。
+  // 同一目标出现多次时全部跳过，避免 renameSync 静默覆盖另一个源文件。
+  const claimed = new Set();
+  const executed = [];
+  for (const r of renames) {
+    const fromPath = join(memoryDir, r.from);
+    const toPath = join(memoryDir, r.to);
+    if (!existsSync(fromPath) || existsSync(toPath) || claimed.has(r.to)) continue;
+    claimed.add(r.to);
+    executed.push(r);
+  }
+  const executedMap = new Map(executed.map((r) => [r.from, r.to]));
 
   try {
+    // 1) 先改名：改名会改变文件名，必须早于任何写盘，失败时文件内容仍是原样。
+    //    源文件在改名丢失原路径前备份；frontmatter 与链接改写都对新路径进行。
+    for (const r of executed) {
+      const fromPath = join(memoryDir, r.from);
+      backup(fromPath);
+      renameFile(fromPath, join(memoryDir, r.to));
+      changes.push({ rule: 'normalize-rename', file: r.from, after: r.to });
+    }
+
+    // 2) frontmatter：只处理改名确实发生的文件（目标已由第 1 步确认存在）。
     for (const fix of fixes) {
       const sourceName = fix.source ?? fix.file;
-      // 计划过期：该文件应改名但改名不会发生，跳过，避免写出 name-mismatch。
       if (sourceName !== fix.file && executedMap.get(sourceName) !== fix.file) continue;
-      const sourcePath = join(memoryDir, sourceName);
+      const sourcePath = join(memoryDir, fix.file);
       if (!isFile(sourcePath)) continue;
 
       const original = readText(sourcePath);
       if (original === null) continue;
 
       const fmNext = computeFrontmatterRewrite(original, fix);
-      const fmChanged = fmNext !== original;
-      const linkNext = rewriteLinks(fmNext, executedMap);
-      const linkChanged = linkNext !== fmNext;
-      if (!fmChanged && !linkChanged) continue;
+      if (fmNext === original) continue;
 
       backup(sourcePath);
-      writeFileSync(sourcePath, linkNext, 'utf8');
-      if (fmChanged) changes.push({ rule: 'normalize-frontmatter', file: fix.file });
-      if (linkChanged) changes.push({ rule: 'normalize-wikilink', file: fix.file });
+      writeFile(sourcePath, fmNext, 'utf8');
+      changes.push({ rule: 'normalize-frontmatter', file: fix.file });
     }
 
-    for (const r of executed) {
-      renameSync(join(memoryDir, r.from), join(memoryDir, r.to));
-      changes.push({ rule: 'normalize-rename', file: r.from, after: r.to });
-    }
-
-    const memPath = join(memoryDir, MEMORY_MD);
-    if (executedMap.size > 0 && isFile(memPath)) {
-      const original = readText(memPath);
-      if (original !== null) {
+    // 3) 链接同步：扫描 memoryDir 下全部 .md（含无 frontmatter、进 unresolved 的文件），
+    //    用独立的 renameMap 替换，不绑定 frontmatterFixes。
+    if (executedMap.size > 0) {
+      let allFiles = [];
+      try {
+        allFiles = readdirSync(memoryDir).filter((f) => f.endsWith('.md'));
+      } catch {
+        allFiles = [];
+      }
+      for (const name of allFiles) {
+        const path = join(memoryDir, name);
+        if (!isFile(path)) continue;
+        const original = readText(path);
+        if (original === null) continue;
         const next = rewriteLinks(original, executedMap);
-        if (next !== original) {
-          backup(memPath);
-          writeFileSync(memPath, next, 'utf8');
-          changes.push({ rule: 'normalize-index-link', file: MEMORY_MD });
-        }
+        if (next === original) continue;
+        backup(path);
+        writeFile(path, next, 'utf8');
+        changes.push({
+          rule: name === MEMORY_MD ? 'normalize-index-link' : 'normalize-wikilink',
+          file: name,
+        });
       }
     }
   } catch (err) {

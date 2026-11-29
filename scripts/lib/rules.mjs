@@ -12,13 +12,13 @@ import {
   TYPES,
   TYPE_REQUIRES_AS_OF,
   isValidDate,
+  KEBAB_RE,
 } from './canonical.mjs';
 
 export const LEVELS = { ERROR: 'error', WARN: 'warn', INFO: 'info' };
 
 const MEMORY_MD = 'MEMORY.md';
 const WIKILINK_RE = /\[\[([^\]]+)\]\]/g;
-const KEBAB_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function isFile(path) {
   try {
