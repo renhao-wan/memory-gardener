@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFrontmatter, parseIndexLine, formatIndexLine, INDEX_LINE_MAX } from '../scripts/lib/canonical.mjs';
+import { parseFrontmatter, parseIndexLine, formatIndexLine, INDEX_LINE_MAX, isValidDate } from '../scripts/lib/canonical.mjs';
 
 test('parseFrontmatter 拆出 frontmatter 与正文', () => {
   const text = '---\nname: foo\ndescription: bar\nmetadata:\n  type: project\n---\n\n正文内容';
@@ -42,4 +42,66 @@ test('formatIndexLine 生成标准格式', () => {
 
 test('INDEX_LINE_MAX 是 150', () => {
   assert.equal(INDEX_LINE_MAX, 150);
+});
+
+test('空描述索引行能往返（I-1）', () => {
+  const line = formatIndexLine('A', 'a.md', '');
+  assert.equal(line, '- [A](a.md) — ');
+  assert.deepEqual(parseIndexLine(line), { title: 'A', file: 'a.md', description: '' });
+  assert.deepEqual(parseIndexLine(formatIndexLine('A', 'a.md', undefined)), {
+    title: 'A',
+    file: 'a.md',
+    description: '',
+  });
+});
+
+test('BOM 开头不影响 frontmatter 解析（I-2）', () => {
+  const text = '﻿---\nname: foo\ndescription: bar\n---\n\n正文';
+  const { frontmatter, body, errors } = parseFrontmatter(text);
+  assert.equal(frontmatter.name, 'foo');
+  assert.equal(frontmatter.description, 'bar');
+  assert.equal(body, '正文');
+  assert.deepEqual(errors, []);
+});
+
+test('CRLF 输入的 body 不残留 \\r（I-3）', () => {
+  const text = '---\r\nname: foo\r\n---\r\n\r\n正文\r\n第二行';
+  const { frontmatter, body } = parseFrontmatter(text);
+  assert.equal(frontmatter.name, 'foo');
+  assert.equal(body.includes('\r'), false);
+  assert.equal(body, '正文\n第二行');
+});
+
+test('body 统一去掉围栏后的前导空行（I-3）', () => {
+  const { body } = parseFrontmatter('---\nname: foo\n---\n\n\n\n正文');
+  assert.equal(body, '正文');
+});
+
+test('空值解析为空字符串（M-1）', () => {
+  const { frontmatter } = parseFrontmatter('---\nname: foo\ndescription:\nmetadata:\n  type: project\n---\n\n正文');
+  assert.equal(frontmatter.description, '');
+  assert.deepEqual(frontmatter.metadata, { type: 'project' });
+});
+
+test('闭合围栏按行锚定，正文首行是 # 标题 时不丢失（M-2）', () => {
+  const text = '---\n\n# 标题\n\n---\n\n正文';
+  const { frontmatter, body } = parseFrontmatter(text);
+  assert.deepEqual(frontmatter, {});
+  assert.equal(body, text);
+});
+
+test('正文中的水平分隔线不被当作 frontmatter 闭合（M-2）', () => {
+  const text = '---\nname: foo\n---\n\n上半段\n\n---\n\n下半段';
+  const { frontmatter, body } = parseFrontmatter(text);
+  assert.equal(frontmatter.name, 'foo');
+  assert.equal(body, '上半段\n\n---\n\n下半段');
+});
+
+test('isValidDate 拒绝不存在的日期，接受合法日期（M-3）', () => {
+  assert.equal(isValidDate('2026-11-29'), true);
+  assert.equal(isValidDate('2024-02-29'), true);
+  assert.equal(isValidDate('2026-02-31'), false);
+  assert.equal(isValidDate('2026-13-01'), false);
+  assert.equal(isValidDate('2026-1-1'), false);
+  assert.equal(isValidDate(''), false);
 });

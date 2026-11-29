@@ -3,22 +3,47 @@ export const INDEX_LINE_MAX = 150;
 export const AS_OF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const TYPE_REQUIRES_AS_OF = new Set(['project']);
 
-const INDEX_LINE_RE = /^-\s+\[(.+?)\]\(([^)]+\.md)\)\s+—\s+(.*)$/;
+const INDEX_LINE_RE = /^-\s+\[(.+?)\]\(([^)]+\.md)\)\s+—[ \t]*(.*)$/;
+const FRONTMATTER_OPEN_RE = /^---[ \t]*\r?\n/;
+const FRONTMATTER_CLOSE_RE = /^---[ \t]*\r?$/m;
+const YAML_KEY_RE = /^\s*[A-Za-z0-9_.-]+\s*:/;
+const YAML_ITEM_RE = /^\s*-\s+\S/;
 
 export function parseFrontmatter(text) {
   const errors = [];
-  if (!text.startsWith('---')) {
+  text = text.replace(/^﻿/, '');
+  const open = FRONTMATTER_OPEN_RE.exec(text);
+  if (!open) {
     return { frontmatter: {}, body: text, errors };
   }
-  const end = text.indexOf('\n---', 3);
-  if (end === -1) {
+  const rest = text.slice(open[0].length);
+  const close = FRONTMATTER_CLOSE_RE.exec(rest);
+  if (!close) {
     errors.push('frontmatter 未闭合');
     return { frontmatter: {}, body: text, errors };
   }
-  const rawFm = text.slice(4, end);
-  const body = text.slice(end + 4).replace(/^\r?\n/, '');
-  const frontmatter = parseSimpleYaml(rawFm);
+  const rawFm = rest.slice(0, close.index);
+  const frontmatter = parseStructuredYaml(rawFm);
+  if (frontmatter === null) {
+    // 围栏内不是结构化 YAML（如正文里的水平分隔线），整段按正文处理，避免丢内容。
+    return { frontmatter: {}, body: text, errors };
+  }
+  const body = rest
+    .slice(close.index + close[0].length)
+    .replace(/\r\n/g, '\n')
+    .replace(/^(?:[ \t]*\n)+/, '');
   return { frontmatter, body, errors };
+}
+
+function parseStructuredYaml(raw) {
+  if (!raw.trim()) return {};
+  const structured = raw
+    .split(/\r?\n/)
+    .every(
+      (line) => !line.trim() || YAML_KEY_RE.test(line) || YAML_ITEM_RE.test(line) || /^\s/.test(line),
+    );
+  if (!structured) return null;
+  return parseSimpleYaml(raw);
 }
 
 function parseSimpleYaml(raw) {
@@ -39,7 +64,7 @@ function parseSimpleYaml(raw) {
       result[currentKey][key] = value;
     } else {
       currentKey = key;
-      result[key] = value === '' ? {} : value;
+      result[key] = value === '' ? '' : value;
     }
   }
   return result;
@@ -52,7 +77,14 @@ export function parseIndexLine(line) {
 }
 
 export function formatIndexLine(title, file, description) {
-  return `- [${title}](${file}) — ${description}`;
+  return `- [${title}](${file}) — ${description ?? ''}`;
+}
+
+export function isValidDate(str) {
+  if (typeof str !== 'string' || !AS_OF_PATTERN.test(str)) return false;
+  const timestamp = Date.parse(str);
+  if (Number.isNaN(timestamp)) return false;
+  return new Date(timestamp).toISOString().slice(0, 10) === str;
 }
 
 export function charLength(text) {
