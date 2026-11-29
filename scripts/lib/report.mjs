@@ -1,9 +1,18 @@
 export function renderText(results) {
   const lines = [];
+  const changeLines = (changes) => {
+    lines.push(`  已修复 ${changes.length} 处`);
+    for (const c of changes) {
+      lines.push(`    ${c.rule}  ${c.file}${c.line ? `:${c.line}` : ''}`);
+    }
+  };
+
   for (const r of results) {
     lines.push(`memory-gardener  ${r.dir}`);
     if (r.error) {
       lines.push(`  写入失败，已中止：${r.error}`);
+      // 失败前已落盘的改动必须如实报告，否则用户会以为一处都没改。
+      if (r.changes?.length) changeLines(r.changes);
       lines.push('');
       continue;
     }

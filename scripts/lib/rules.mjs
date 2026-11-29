@@ -118,12 +118,17 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
 
   for (const file of files) {
     if (!indexReadFailed && !indexed.has(file)) {
+      // M-1：索引行语法是 `(文件名.md)`，文件名含 `)` 时永远解析不了；
+      // 自动补索引只会在每轮追加一条重复脏行，因此标为不可修。
+      const unindexable = file.includes(')');
       findings.push({
         rule: 'index-orphan',
         level: LEVELS.WARN,
         file,
-        message: '文件未被 MEMORY.md 收录',
-        fixable: true,
+        message: unindexable
+          ? '文件未被 MEMORY.md 收录，且文件名含 `)`，无法写入索引行'
+          : '文件未被 MEMORY.md 收录',
+        fixable: !unindexable,
       });
     }
     checkMemoryFile(memoryDir, file, knownNames, findings, readFile);

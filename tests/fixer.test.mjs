@@ -7,6 +7,7 @@ import {
   readFileSync,
   existsSync,
   readdirSync,
+  chmodSync,
   rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -223,4 +224,98 @@ test('applyFixes 忽略不可自动修的规则', (t) => {
   const { changes } = applyFixes(dir, findings);
   assert.deepEqual(changes, []);
   assert.equal(readFileSync(join(dir, 'a_b.md'), 'utf8'), before);
+});
+
+test('I-1 name-mismatch 与 index-orphan 同轮命中时，索引标题用文件名', (t) => {
+  // b.md 的 name 是 wrong 且未被收录。修复会把 name 改成 b 并补索引行；
+  // 若补索引时读旧 name，会写下 `- [wrong](b.md)`，而 name 已被改掉，永久脏数据。
+  const dir = makeDir(t, {
+    'b.md': FM('wrong', '描述'),
+    'MEMORY.md': '',
+  });
+  applyFixes(dir, collectFindings(dir));
+  const md = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  assert.ok(md.includes('- [b](b.md) — '), md);
+  assert.ok(!md.includes('[wrong]'));
+
+  // 下一轮不应再报 index-orphan 或 name-mismatch。
+  const second = collectFindings(dir);
+  assert.equal(second.filter((f) => f.rule === 'index-orphan' || f.rule === 'name-mismatch').length, 0);
+});
+
+test('I-2 混合换行逐行保留，只改目标行', (t) => {
+  // 第 1 行 CRLF，第 2、3 行 LF；只有第 1 行超长需要修。
+  const long = `- [A](a.md) — ${'长'.repeat(200)}`;
+  const original = `${long}\r\n- [B](b.md) — 描述\n- [C](c.md) — 描述\n`;
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'b.md': FM('b'),
+    'c.md': FM('c'),
+    'MEMORY.md': original,
+  });
+  applyFixes(dir, collectFindings(dir));
+  const md = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  const lines = md.split('\n');
+  assert.ok(lines[0].endsWith('\r'), '第 1 行应保持 CRLF');
+  assert.ok(!lines[1].endsWith('\r'), '第 2 行应仍是 LF');
+  assert.ok(!lines[2].endsWith('\r'), '第 3 行应仍是 LF');
+  assert.equal(lines.length, 4, '行数不变，末尾换行保留');
+});
+
+test('I-2 追加孤儿行用主 EOL，不改变原有行的 EOL', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'orphan.md': FM('orphan', '孤儿'),
+    'MEMORY.md': '- [A](a.md) — 描述\r\n',
+  });
+  applyFixes(dir, collectFindings(dir));
+  assert.equal(
+    readFileSync(join(dir, 'MEMORY.md'), 'utf8'),
+    '- [A](a.md) — 描述\r\n- [orphan](orphan.md) — 孤儿\r\n',
+  );
+});
+
+test('I-3 单文件写失败时已成功的改动仍被报告', (t) => {
+  // b.md 只读，name 修复写盘失败；a.md 先写成功。MEMORY.md 也应保持原样（最后才写）。
+  const dir = makeDir(t, {
+    'a.md': FM('wrong-a'),
+    'b.md': FM('wrong-b'),
+    'MEMORY.md': '- [A](a.md) — 长'.concat('长'.repeat(200)) + '\n- [B](b.md) — 描述\n',
+  });
+  chmodSync(join(dir, 'b.md'), 0o444);
+  t.after(() => {
+    try {
+      chmodSync(join(dir, 'b.md'), 0o666);
+    } catch {
+      /* 临时目录会被删除 */
+    }
+  });
+
+  let err;
+  try {
+    applyFixes(dir, collectFindings(dir));
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, '写失败应抛错');
+  assert.ok(Array.isArray(err.changes), '异常上应挂已落盘的 changes');
+  assert.ok(err.changes.some((c) => c.rule === 'name-mismatch' && c.file === 'a.md'));
+  assert.equal(readFileSync(join(dir, 'a.md'), 'utf8').includes('name: a\n'), true);
+
+  // MEMORY.md 在所有 .md 成功后才写，故失败时不应被改动。
+  assert.equal(readFileSync(join(dir, 'MEMORY.md'), 'utf8').startsWith('- [A](a.md) — 长'), true);
+  assert.equal(readdirSync(dir).filter((f) => f.startsWith('MEMORY.md.bak-')).length, 0);
+});
+
+test('M-3 MEMORY.md 的 BOM 写回后保留', (t) => {
+  const BOM = '﻿';
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'orphan.md': FM('orphan', '孤儿'),
+    'MEMORY.md': `${BOM}- [A](a.md) — 描述\n`,
+  });
+  applyFixes(dir, collectFindings(dir));
+  const md = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  assert.ok(md.startsWith(BOM), 'BOM 应保留');
+  assert.equal(md, `${BOM}- [A](a.md) — 描述\n- [orphan](orphan.md) — 孤儿\n`);
 });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -111,4 +111,39 @@ test('tidy 对不存在的目录静默退出 0', (t) => {
   assert.equal(r.code, 0);
   const j = JSON.parse(runTidy(t, ['--memory-dir', missing, '--json']).out);
   assert.equal(j.results.length, 0);
+});
+
+test('M-5 --memory-dir 缺值时退出码 2 并打印用法', (t) => {
+  const r = runTidy(t, ['--memory-dir']);
+  assert.equal(r.code, 2);
+  assert.ok(r.out.includes('用法'), r.out);
+});
+
+test('M-5 --memory-dir 后紧跟选项时退出码 2，不把选项当目录', (t) => {
+  const r = runTidy(t, ['--memory-dir', '--json']);
+  assert.equal(r.code, 2);
+  assert.ok(r.out.includes('用法'), r.out);
+  assert.ok(!r.out.includes('没有找到'), '不应静默成功');
+});
+
+test('I-3 tidy 单文件写失败时报告已成功的改动', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FM('wrong-a'),
+    'b.md': '---\nname: wrong-b\ndescription: 描述\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md': '- [A](a.md) — 描述\n- [B](b.md) — 描述\n',
+  });
+  chmodSync(join(dir, 'b.md'), 0o444);
+  t.after(() => {
+    try {
+      chmodSync(join(dir, 'b.md'), 0o666);
+    } catch {
+      /* 临时目录会被删除 */
+    }
+  });
+
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.equal(r.code, 1);
+  assert.ok(r.out.includes('写入失败'), r.out);
+  assert.ok(r.out.includes('已修复'), '应报告失败前已落盘的改动');
+  assert.ok(r.out.includes('a.md'));
 });

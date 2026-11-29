@@ -57,19 +57,39 @@ function readFileDescription(memoryDir, file) {
     const { frontmatter } = parseFrontmatter(text);
     const rawDescription =
       typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
-    const rawName = typeof frontmatter.name === 'string' ? frontmatter.name.trim() : '';
     return {
       description: rawDescription ? unquote(rawDescription) : '（待补充描述）',
-      title: rawName ? unquote(rawName) : file.replace(/\.md$/, ''),
+      // 标题固定用文件名：同轮还会把 frontmatter 的 name 改成文件名，
+      // 若这里用旧 name，索引会写下一个永久解析不到正确名字的标题（I-1）。
+      title: file.replace(/\.md$/, ''),
     };
   } catch {
     return null;
   }
 }
 
+// 逐行保留原始换行符：split(/(\r?\n)/) 的捕获组让每行记住自己的 EOL（I-2）。
+// 最后一个元素可能是空串（无结尾换行）。
 function splitLines(text) {
-  // 末尾换行会产生一个空元素，追加孤儿行时能据此恢复原结尾。
-  return text.split(/\r?\n/);
+  const parts = text.split(/(\r?\n)/);
+  const entries = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    entries.push({ line: parts[i], eol: parts[i + 1] ?? '' });
+  }
+  return entries;
+}
+
+function joinLines(entries) {
+  return entries.map((e) => e.line + e.eol).join('');
+}
+
+// 给 entries 追加一行：新增行统一用主 EOL。若原文件最后一行没有换行符，
+// 先给它补上（与本行之间必须有分隔），本行则保持「无结尾换行」以对齐原文件形态。
+function pushAppended(entries, text, mainEol, hadTrailingNewline) {
+  if (entries.length > 0 && entries[entries.length - 1].eol === '') {
+    entries[entries.length - 1].eol = mainEol;
+  }
+  entries.push({ line: text, eol: hadTrailingNewline ? mainEol : '' });
 }
 
 function backup(memoryDir) {
@@ -103,6 +123,77 @@ function replaceFrontmatterName(text, correct) {
   );
 }
 
+// 计算 MEMORY.md 的目标内容，不写盘。返回需要上报的 changes 与是否真的要写。
+// 写盘放在 .md 修复全部成功之后（I-3），失败时用户看到的 changes 一定是已落盘的。
+function planMemoryWrite(memoryDir, { createMemoryMd, lineFixes, orphans }) {
+  const memPath = join(memoryDir, MEMORY_MD);
+  const hasMem = existsSync(memPath);
+  if (!createMemoryMd && !hasMem && orphans.length === 0) return { willWrite: false };
+
+  const raw = hasMem ? readFileSync(memPath, 'utf8') : '';
+  // M-3：BOM 单独保管，split/join 不会碰到它。
+  const bom = raw.startsWith(BOM) ? BOM : '';
+  const original = bom ? raw.slice(BOM.length) : raw;
+  const mainEol = hasMem ? detectEol(original) : '\n';
+  const entries = hasMem ? splitLines(original) : [];
+  const changes = [];
+
+  // 去掉尾部空行元素，追加孤儿行后再原样补回。
+  const trailing = [];
+  while (entries.length > 0 && entries[entries.length - 1].line.trim() === '') {
+    trailing.unshift(entries.pop());
+  }
+
+  const out = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const { line, eol } = entries[i];
+    const lineNo = i + 1;
+    const here = lineFixes.filter((f) => f.line === lineNo);
+
+    if (here.some((f) => f.rule === 'index-target-missing')) {
+      changes.push({
+        rule: 'index-target-missing',
+        file: MEMORY_MD,
+        line: lineNo,
+        before: line,
+        after: null,
+      });
+      continue;
+    }
+    if (here.some((f) => f.rule === 'index-line-too-long')) {
+      const fixed = truncateIndexLine(line);
+      if (fixed !== line) {
+        changes.push({
+          rule: 'index-line-too-long',
+          file: MEMORY_MD,
+          line: lineNo,
+          before: line,
+          after: fixed,
+        });
+      }
+      out.push({ line: fixed, eol });
+      continue;
+    }
+    out.push({ line, eol });
+  }
+
+  const endsWithNewline = hasMem ? /\r?\n$/.test(original) : true;
+  for (const f of orphans) {
+    const info = readFileDescription(memoryDir, f.file);
+    if (!info) continue;
+    const line = truncateIndexLine(formatIndexLine(info.title, f.file, info.description));
+    pushAppended(out, line, mainEol, endsWithNewline);
+    changes.push({ rule: 'index-orphan', file: MEMORY_MD, before: null, after: line });
+  }
+
+  // 尾部空行原样接回，不论是否追加了孤儿行。
+  out.push(...trailing);
+
+  const next = joinLines(out);
+  const willWrite = !hasMem || next !== original;
+  return { willWrite, bom, next, hasMem, changes, memPath };
+}
+
 export function applyFixes(memoryDir, findings) {
   const all = findings ?? [];
   const fixes = all.filter((f) => f.fixable);
@@ -113,105 +204,48 @@ export function applyFixes(memoryDir, findings) {
   if (fixes.length === 0 && !createMemoryMd) return { changes: [] };
   if (!existsSync(memoryDir)) return { changes: [] };
 
+  // 在 try 外声明：中途失败时把已落盘的改动挂到异常上，由 tidy 报告（I-3）。
   const changes = [];
-  const memPath = join(memoryDir, MEMORY_MD);
-  const hasMem = existsSync(memPath);
 
-  const lineFixes = fixes.filter(
-    (f) => f.file === MEMORY_MD && typeof f.line === 'number',
-  );
-  const orphans = fixes.filter((f) => f.rule === 'index-orphan');
-  const needsMemoryWrite =
-    createMemoryMd || orphans.length > 0 || (hasMem && lineFixes.length > 0);
+  try {
+    const lineFixes = fixes.filter(
+      (f) => f.file === MEMORY_MD && typeof f.line === 'number',
+    );
+    const orphans = fixes.filter((f) => f.rule === 'index-orphan');
+    const memory = planMemoryWrite(memoryDir, { createMemoryMd, lineFixes, orphans });
 
-  if (needsMemoryWrite) {
-    const original = hasMem ? readFileSync(memPath, 'utf8') : '';
-    const eol = hasMem ? detectEol(original) : '\n';
-    const lines = hasMem ? splitLines(original) : [];
-
-    // 去掉尾部空元素，追加孤儿行后再原样补回，避免多出空行或丢掉末尾换行。
-    const trailingBlanks = [];
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
-      trailingBlanks.push(lines.pop());
-    }
-
-    const out = [];
-    for (let i = 0; i < lines.length; i += 1) {
-      const line = lines[i];
-      const lineNo = i + 1;
-      const here = lineFixes.filter((f) => f.line === lineNo);
-
-      if (here.some((f) => f.rule === 'index-target-missing')) {
+    // 先改所有 .md 文件；任何一步写失败都会在 MEMORY.md 之前中止。
+    for (const f of fixes.filter((x) => x.rule === 'name-mismatch')) {
+      const path = join(memoryDir, f.file);
+      let original;
+      try {
+        if (!statSync(path).isFile()) continue;
+        original = readFileSync(path, 'utf8');
+      } catch {
+        continue;
+      }
+      const correct = f.file.replace(/\.md$/, '');
+      const fixed = replaceFrontmatterName(original, correct);
+      if (fixed !== null && fixed !== original) {
+        writeFileSync(path, fixed, 'utf8');
         changes.push({
-          rule: 'index-target-missing',
-          file: MEMORY_MD,
-          line: lineNo,
-          before: line,
-          after: null,
+          rule: 'name-mismatch',
+          file: f.file,
+          before: f.message,
+          after: `name: ${correct}`,
         });
-        continue;
       }
-      if (here.some((f) => f.rule === 'index-line-too-long')) {
-        const fixed = truncateIndexLine(line);
-        if (fixed !== line) {
-          changes.push({
-            rule: 'index-line-too-long',
-            file: MEMORY_MD,
-            line: lineNo,
-            before: line,
-            after: fixed,
-          });
-        }
-        out.push(fixed);
-        continue;
-      }
-      out.push(line);
     }
 
-    for (const f of orphans) {
-      const info = readFileDescription(memoryDir, f.file);
-      if (!info) continue;
-      const line = truncateIndexLine(
-        formatIndexLine(info.title, f.file, info.description),
-      );
-      out.push(line);
-      changes.push({
-        rule: 'index-orphan',
-        file: MEMORY_MD,
-        before: null,
-        after: line,
-      });
+    // 全部 .md 成功后才写 MEMORY.md；备份失败同样中止且不上报其改动。
+    if (memory.willWrite) {
+      if (memory.hasMem) backup(memoryDir);
+      writeFileSync(memory.memPath, memory.bom + memory.next, 'utf8');
+      changes.push(...memory.changes);
     }
-
-    out.push(...trailingBlanks);
-    const next = out.join(eol);
-    if (!hasMem || next !== original) {
-      // design.md 第 10 节：备份失败则中止，不写主文件 —— copyFileSync 抛错向上传播。
-      if (hasMem) backup(memoryDir);
-      writeFileSync(memPath, next, 'utf8');
-    }
-  }
-
-  for (const f of fixes.filter((x) => x.rule === 'name-mismatch')) {
-    const path = join(memoryDir, f.file);
-    let original;
-    try {
-      if (!statSync(path).isFile()) continue;
-      original = readFileSync(path, 'utf8');
-    } catch {
-      continue;
-    }
-    const correct = f.file.replace(/\.md$/, '');
-    const fixed = replaceFrontmatterName(original, correct);
-    if (fixed !== null && fixed !== original) {
-      writeFileSync(path, fixed, 'utf8');
-      changes.push({
-        rule: 'name-mismatch',
-        file: f.file,
-        before: f.message,
-        after: `name: ${correct}`,
-      });
-    }
+  } catch (err) {
+    err.changes = changes;
+    throw err;
   }
 
   return { changes };

@@ -165,6 +165,28 @@ test('未被索引的文件报 warn 且可自动修', (t) => {
   assert.equal(f.fixable, true);
 });
 
+test('M-1 文件名含 ) 的孤儿不可自动修，避免每轮追加脏行', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+    'a.md': validFile('a'),
+    'a)b.md': validFile('a)b'),
+  });
+  const findings = collectFindings(dir);
+  const f = findings.find((x) => x.rule === 'index-orphan' && x.file === 'a)b.md');
+  assert.ok(f);
+  assert.equal(f.fixable, false);
+  assert.match(f.message, /\)/);
+
+  // 普通文件名仍可修。
+  const normal = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+    'a.md': validFile('a'),
+    'orphan.md': validFile('orphan'),
+  });
+  const ok = collectFindings(normal).find((x) => x.rule === 'index-orphan');
+  assert.equal(ok.fixable, true);
+});
+
 test('name 与文件名不一致报 error', (t) => {
   const dir = makeDir(t, {
     'MEMORY.md': '- [A](a.md) — 描述',
