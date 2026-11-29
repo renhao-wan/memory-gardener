@@ -126,7 +126,8 @@ hook 反馈使用 `PostToolUse` 的 `additionalContext` 字段——非错误反
 | 索引指向不存在的文件 | 移除该行 |
 | 文件未收录进索引 | 追加一行 |
 | `name` 与文件名不一致 | 改为文件名 |
-| `name` 非 kebab-case | 转为 kebab-case |
+
+`name` 非 kebab-case 不在 tidy 修：fixer 只改 frontmatter、不改文件名，把 `name` 转成 kebab 会立刻与文件名不一致，被 `name-mismatch` 改回去，形成死循环。文件名迁移（含索引链接同步）归 normalize。
 
 **不自动修**：删除文件、合并条目、判断内容过时。
 
@@ -299,7 +300,7 @@ memory-gardener/
 | `as-of-missing` | error | 否 | project 类缺 as_of |
 | `as-of-invalid` | error | 否 | as_of 不是 YYYY-MM-DD |
 | `name-mismatch` | error | 是 | name 与文件名不一致 |
-| `name-not-kebab` | error | 是 | name 非 kebab-case |
+| `name-not-kebab` | error | 否 | name 非 kebab-case（改名归 normalize） |
 | `index-line-too-long` | error | 是 | 索引行 >150 字符 |
 | `index-target-missing` | error | 是 | 索引指向的文件不存在 |
 | `index-orphan` | warn | 是 | 文件未被索引收录 |

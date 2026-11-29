@@ -1,0 +1,114 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { INDEX_LINE_MAX } from '../scripts/lib/canonical.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+function runTidy(t, args) {
+  try {
+    return {
+      code: 0,
+      out: execFileSync(process.execPath, [join(root, 'scripts', 'tidy.mjs'), ...args], {
+        encoding: 'utf8',
+      }),
+    };
+  } catch (e) {
+    return { code: e.status ?? 1, out: (e.stdout ?? '') + (e.stderr ?? '') };
+  }
+}
+
+function makeDir(t, files) {
+  const base = mkdtempSync(join(tmpdir(), 'mg-tidy-'));
+  const dir = join(base, 'memory');
+  mkdirSync(dir, { recursive: true });
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(dir, name), content);
+  }
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  return dir;
+}
+
+const FM = (name, description = '描述') =>
+  `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  type: feedback\n---\n\n正文`;
+
+test('tidy 修复后退出码为 0 并留下备份', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'MEMORY.md': `- [A](a.md) — ${'长'.repeat(200)}\n- [Ghost](ghost.md) — 不存在\n`,
+  });
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.out.includes('已修复 2 处'));
+
+  const md = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  assert.ok(!md.includes('ghost.md'));
+  assert.ok([...md.split(/\r?\n/)[0]].length <= INDEX_LINE_MAX);
+  assert.equal(readdirSync(dir).filter((f) => f.startsWith('MEMORY.md.bak-')).length, 1);
+});
+
+test('tidy 第二次运行不再改动也不再备份', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'MEMORY.md': `- [A](a.md) — ${'长'.repeat(200)}\n`,
+  });
+  runTidy(t, ['--memory-dir', dir]);
+  const snapshot = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.equal(r.code, 0);
+  assert.equal(readFileSync(join(dir, 'MEMORY.md'), 'utf8'), snapshot);
+  assert.equal(readdirSync(dir).filter((f) => f.startsWith('MEMORY.md.bak-')).length, 1);
+});
+
+test('tidy 补孤儿索引后仍无 error', (t) => {
+  const dir = makeDir(t, {
+    'orphan.md': FM('orphan', '孤儿条目'),
+    'MEMORY.md': '',
+  });
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(readFileSync(join(dir, 'MEMORY.md'), 'utf8').includes('(orphan.md)'));
+});
+
+test('tidy 无 MEMORY.md 时创建', (t) => {
+  const dir = makeDir(t, { 'a.md': FM('a') });
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.equal(r.code, 0, r.out);
+  assert.ok(readFileSync(join(dir, 'MEMORY.md'), 'utf8').includes('(a.md)'));
+});
+
+test('tidy 遇到无法修的 error 时退出码为 1', (t) => {
+  const dir = makeDir(t, {
+    'a.md': '---\nname: a\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+  });
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.equal(r.code, 1);
+  assert.ok(r.out.includes('缺少 description'));
+});
+
+test('tidy --json 输出合法 JSON 且包含 changes', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'MEMORY.md': `- [A](a.md) — ${'长'.repeat(200)}\n`,
+  });
+  const r = runTidy(t, ['--memory-dir', dir, '--json']);
+  const parsed = JSON.parse(r.out);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.results.length, 1);
+  assert.ok(parsed.results[0].changes.some((c) => c.rule === 'index-line-too-long'));
+});
+
+test('tidy 对不存在的目录静默退出 0', (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'mg-tidy-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const missing = join(base, 'nope');
+  const r = runTidy(t, ['--memory-dir', missing]);
+  assert.equal(r.code, 0);
+  const j = JSON.parse(runTidy(t, ['--memory-dir', missing, '--json']).out);
+  assert.equal(j.results.length, 0);
+});

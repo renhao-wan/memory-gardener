@@ -659,7 +659,9 @@ function checkMemoryFile(memoryDir, file, knownNames, findings) {
       findings.push({ rule: 'name-mismatch', level: LEVELS.ERROR, file, message: `name 是 ${name}，文件名是 ${base}`, fixable: true });
     }
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) {
-      findings.push({ rule: 'name-not-kebab', level: LEVELS.ERROR, file, message: `name 不是 kebab-case：${name}`, fixable: true });
+      // 不自动修：fixer 只改 frontmatter 的 name、不改文件名，转 kebab 后会与文件名不一致，
+      // 被 name-mismatch 改回去，形成死循环。文件名迁移归 normalize。
+      findings.push({ rule: 'name-not-kebab', level: LEVELS.ERROR, file, message: `name 不是 kebab-case：${name}`, fixable: false });
     }
   }
   if (typeof description !== 'string' || !description.trim()) {
@@ -925,19 +927,7 @@ export function applyFixes(memoryDir, findings) {
     }
   }
 
-  for (const f of findings.filter((x) => x.rule === 'name-not-kebab' && x.fixable)) {
-    const path = join(memoryDir, f.file);
-    if (!existsSync(path)) continue;
-    const original = readFileSync(path, 'utf8');
-    const m = /^name:\s*(.+)$/m.exec(original);
-    if (!m) continue;
-    const kebab = m[1].trim().replace(/[_\s]+/g, '-').replace(/[^a-z0-9-]/gi, '').toLowerCase();
-    const fixed = original.replace(/^name:\s*.+$/m, `name: ${kebab}`);
-    if (fixed !== original) {
-      writeFileSync(path, fixed, 'utf8');
-      changes.push({ rule: 'name-not-kebab', file: f.file, before: m[1].trim(), after: kebab });
-    }
-  }
+  // name-not-kebab 已改为 fixable: false，不在此处理（文件改名归 normalize）。
 
   return { changes };
 }
