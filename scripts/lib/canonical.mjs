@@ -6,7 +6,7 @@ export const PLACEHOLDER_DESCRIPTION = '（待补充描述）';
 export const AS_OF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const TYPE_REQUIRES_AS_OF = new Set(['project']);
 
-const INDEX_LINE_RE = /^-\s+\[(.+?)\]\(([^)]+\.md)\)\s+—[ \t]*(.*)$/;
+const INDEX_LINE_RE = /^-\s+\[(.+?)\]\(([^)]+\.md)\)\s+—[ \t]*(.*)$/i;
 const FRONTMATTER_OPEN_RE = /^---[ \t]*\r?\n/;
 const FRONTMATTER_CLOSE_RE = /^---[ \t]*\r?$/m;
 // 键名允许带引号（"name"/'name'）与非 ASCII（中文键）；未加引号的键不含空白与冒号。

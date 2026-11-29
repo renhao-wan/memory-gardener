@@ -81,6 +81,12 @@ test('tidy 无 MEMORY.md 时创建', (t) => {
   assert.ok(readFileSync(join(dir, 'MEMORY.md'), 'utf8').includes('(a.md)'));
 });
 
+test('只含 NOTE.MD 的目录，tidy 能识别并补索引', (t) => {
+  const dir = makeDir(t, { 'NOTE.MD': FM('note', '大写扩展名条目') });
+  const r = runTidy(t, ['--memory-dir', dir]);
+  assert.ok(readFileSync(join(dir, 'MEMORY.md'), 'utf8').includes('(NOTE.MD)'), r.out);
+});
+
 test('tidy 遇到无法修的 error 时退出码为 1', (t) => {
   const dir = makeDir(t, {
     'a.md': '---\nname: a\nmetadata:\n  type: feedback\n---\n\n正文',

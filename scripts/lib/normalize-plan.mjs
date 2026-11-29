@@ -322,7 +322,8 @@ export function planNormalize(memoryDir) {
   let files = [];
   try {
     files = readdirSync(memoryDir)
-      .filter((f) => f.endsWith('.md') && f !== MEMORY_MD)
+      // 与 rules/store 一致：扩展名大小写不敏感，NOTE.MD 也视为 markdown 记忆文件。
+      .filter((f) => f.toLowerCase().endsWith('.md') && f.toLowerCase() !== MEMORY_MD.toLowerCase())
       .filter((f) => isFile(join(memoryDir, f)));
   } catch {
     return { renames, frontmatterFixes, unresolved };
@@ -331,7 +332,7 @@ export function planNormalize(memoryDir) {
   // 统计改名目标出现次数：两个源规范到同一目标会互相覆盖，全部不执行，交人工处理。
   const targetCount = new Map();
   for (const file of files) {
-    const base = file.replace(/\.md$/, '');
+    const base = file.replace(/\.md$/i, '');
     const kebabBase = kebabName(base);
     if (kebabBase && `${kebabBase}.md` !== file) {
       const target = `${kebabBase}.md`;
@@ -357,7 +358,7 @@ export function planNormalize(memoryDir) {
       continue;
     }
 
-    const base = file.replace(/\.md$/, '');
+    const base = file.replace(/\.md$/i, '');
     const kebabBase = kebabName(base);
     if (!kebabBase) {
       unresolved.push({ file, reason: '文件名无法规范为 kebab-case，需人工改名' });
@@ -493,7 +494,7 @@ export function applyNormalizePlan(
     if (executedMap.size > 0) {
       let allFiles = [];
       try {
-        allFiles = readdirSync(memoryDir).filter((f) => f.endsWith('.md'));
+        allFiles = readdirSync(memoryDir).filter((f) => f.toLowerCase().endsWith('.md'));
       } catch {
         allFiles = [];
       }

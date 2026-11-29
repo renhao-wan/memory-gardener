@@ -28,38 +28,51 @@ function isLowSurrogate(code) {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-// toLowerCase 可能改变 UTF-16 长度（如 İ U+0130 小写后是 2 个单元），
-// 直接拿小写串里的下标去切原文会偏移。逐 code point 构建映射：
-// starts[i]/ends[i] 是小写串第 i 个单元对应的原文区间。
+// 希腊文词尾 sigma：整串 toLowerCase 会把词尾 Σ 变成 ς，单字符却是 σ。
+// 统一折叠成 σ，三种写法（σ/ς/Σ）才能互相命中；折叠是 1:1 替换，不改变长度。
+function foldCase(text) {
+  return text.toLowerCase().replace(/ς/g, 'σ');
+}
+
+// 逐 code point 小写会与整串 toLowerCase 不一致（词尾 ς、İ 变长等），
+// 因此匹配用整串小写（语义与旧实现一致），只用这张表把下标映射回原文：
+// starts[i]/ends[i] 是逐 code point 小写累积串第 i 个单元对应的原文区间。
 function buildLowerIndex(text) {
-  const parts = [];
   const starts = [];
   const ends = [];
+  let lowerPos = 0;
   let original = 0;
   for (const ch of text) {
     const lower = ch.toLowerCase();
-    parts.push(lower);
     for (let i = 0; i < lower.length; i += 1) {
-      starts.push(original);
-      ends.push(original + ch.length);
+      starts[lowerPos + i] = original;
+      ends[lowerPos + i] = original + ch.length;
     }
+    lowerPos += lower.length;
     original += ch.length;
   }
-  return { lower: parts.join(''), starts, ends };
+  return { lowerLength: lowerPos, starts, ends };
 }
 
 // 正文里可能多处命中；最多取 MAX_SNIPPETS 条不重复片段，方便用户判断上下文。
 function snippetsAround(text, needle) {
   const out = [];
-  const { lower, starts, ends } = buildLowerIndex(text);
+  const lower = foldCase(text);
+  const { lowerLength, starts, ends } = buildLowerIndex(text);
+  // 逐 code point 小写与整串小写长度不一致时映射不可靠，退化为直接用 lower 下标。
+  const aligned = lowerLength === lower.length;
   let from = 0;
   while (out.length < MAX_SNIPPETS) {
     const idx = lower.indexOf(needle, from);
     if (idx === -1) break;
     // 把小写串中的匹配区间映射回原文，再基于原文切片。
     // 匹配可能从某个 code point 的中间开始（变长小写），取所覆盖原文区间的首尾。
-    const matchStart = starts[idx];
-    const matchEnd = ends[idx + needle.length - 1];
+    let matchStart = idx;
+    let matchEnd = idx + needle.length;
+    if (aligned && starts[idx] !== undefined) {
+      matchStart = starts[idx];
+      matchEnd = ends[idx + needle.length - 1] ?? matchEnd;
+    }
     const snippet = sliceAround(text, matchStart, matchEnd - matchStart);
     if (!out.includes(snippet)) out.push(snippet);
     from = idx + needle.length;
@@ -78,7 +91,7 @@ function readMeta(frontmatter) {
 export function searchMemoryDirs(dirs, keyword) {
   // 空关键词会匹配所有文件，视为无效查询。
   if (typeof keyword !== 'string' || keyword.trim() === '') return [];
-  const needle = keyword.toLowerCase();
+  const needle = foldCase(keyword);
   const hits = [];
 
   for (const dir of dirs ?? []) {
@@ -110,8 +123,8 @@ export function searchMemoryDirs(dirs, keyword) {
         : '';
       const meta = readMeta(frontmatter);
 
-      const inName = name.toLowerCase().includes(needle);
-      const inDescription = description.toLowerCase().includes(needle);
+      const inName = foldCase(name).includes(needle);
+      const inDescription = foldCase(description).includes(needle);
       // 元数据命中已足够定位；只在正文命中时给上下文片段。
       const snippets = inName || inDescription ? [] : snippetsAround(body, needle);
       if (!inName && !inDescription && snippets.length === 0) continue;

@@ -145,6 +145,21 @@ test('searchMemoryDirs 检索大写扩展名 .MD 文件', (t) => {
   assert.equal(hits[0].file, 'NOTE.MD');
 });
 
+test('searchMemoryDirs 匹配希腊文词尾 sigma 的三种写法', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-search-sigma-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'sigma.md'), '---\nname: sigma\n---\n\nODYSSEUS ΑΣ 词尾 sigma 测试');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  // 整串小写按上下文把词尾 ΑΣ 折叠为 ς；三种写法都应命中同一条。
+  for (const keyword of ['ας', 'ΑΣ', 'ασ']) {
+    const hits = searchMemoryDirs([dir], keyword);
+    assert.equal(hits.length, 1, keyword);
+    assert.ok(hits[0].snippets[0].includes('ΑΣ'), hits[0].snippets[0]);
+  }
+});
+
 test('searchMemoryDirs 空关键词返回空数组', (t) => {
   const dir = setup(t);
   assert.deepEqual(searchMemoryDirs([dir], ''), []);

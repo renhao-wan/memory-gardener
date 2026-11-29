@@ -35,7 +35,7 @@ function readFileDescription(memoryDir, file) {
       description: rawDescription ? unquoteValue(rawDescription) : PLACEHOLDER_DESCRIPTION,
       // 标题固定用文件名：同轮还会把 frontmatter 的 name 改成文件名，
       // 若这里用旧 name，索引会写下一个永久解析不到正确名字的标题（I-1）。
-      title: file.replace(/\.md$/, ''),
+      title: file.replace(/\.md$/i, ''),
     };
   } catch {
     return null;
@@ -198,7 +198,7 @@ export function applyFixes(memoryDir, findings) {
       } catch {
         continue;
       }
-      const correct = f.file.replace(/\.md$/, '');
+      const correct = f.file.replace(/\.md$/i, '');
       const fixed = replaceFrontmatterName(original, correct);
       if (fixed !== null && fixed !== original) {
         writeFileSync(path, fixed, 'utf8');

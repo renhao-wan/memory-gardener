@@ -47,7 +47,7 @@ function stripCode(text) {
 // 返回 null 表示可修，否则返回不可修原因。fixer 的标题固定取文件名、描述取
 // frontmatter.description（缺失时为占位），且整行会被截到 INDEX_LINE_MAX。
 function orphanUnfixableReason(file, memoryDir, readFile) {
-  const title = file.replace(/\.md$/, '');
+  const title = file.replace(/\.md$/i, '');
   let text;
   try {
     text = readFile(join(memoryDir, file), 'utf8');
@@ -92,12 +92,13 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
   let files = [];
   try {
     files = readdirSync(memoryDir)
-      .filter((f) => f.endsWith('.md') && f !== MEMORY_MD)
+      // 扩展名大小写不敏感：NOTE.MD 与 note.md 同等对待（与 store.hasMemoryContent 对齐）。
+      .filter((f) => f.toLowerCase().endsWith('.md') && f.toLowerCase() !== MEMORY_MD.toLowerCase())
       .filter((f) => isFile(join(memoryDir, f)));
   } catch {
     files = [];
   }
-  const knownNames = new Set(files.map((f) => f.replace(/\.md$/, '')));
+  const knownNames = new Set(files.map((f) => f.replace(/\.md$/i, '')));
 
   // MEMORY.md 读取失败时无从判断谁是孤儿，跳过整轮孤儿检查，避免「每个文件都报 orphan」的级联误报。
   // 注意与「MEMORY.md 缺失」区分：缺失时索引为空是事实，仍需把文件报成孤儿，交给 fixer 补索引。
@@ -196,7 +197,7 @@ function checkMemoryFile(memoryDir, file, knownNames, findings, readFile) {
     });
   }
 
-  const base = file.replace(/\.md$/, '');
+  const base = file.replace(/\.md$/i, '');
   const name = frontmatter.name;
   if (typeof name !== 'string' || !name.trim()) {
     findings.push({
@@ -252,7 +253,7 @@ function checkMemoryFile(memoryDir, file, knownNames, findings, readFile) {
     const target = m[1].trim();
     if (!target || seen.has(target)) continue;
     seen.add(target);
-    if (!knownNames.has(target) && !knownNames.has(target.replace(/\.md$/, ''))) {
+    if (!knownNames.has(target) && !knownNames.has(target.replace(/\.md$/i, ''))) {
       findings.push({
         rule: 'wikilink-broken',
         level: LEVELS.WARN,
