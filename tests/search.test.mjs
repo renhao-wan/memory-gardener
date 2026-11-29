@@ -1,0 +1,177 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { searchMemoryDirs } from '../scripts/lib/search.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const RECALL = join(HERE, '..', 'scripts', 'recall.mjs');
+
+function setup(t) {
+  const root = mkdtempSync(join(tmpdir(), 'mg-search-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'bg.md'),
+    '---\nname: build-jdk21\ndescription: 构建必须用 JDK 21\nmetadata:\n  type: reference\n  as_of: 2026-11-20\n---\n\n默认 JDK 23 会让 Lombok 静默失效',
+  );
+  writeFileSync(
+    join(dir, 'other.md'),
+    '---\nname: other\ndescription: 无关条目\nmetadata:\n  type: feedback\n---\n\n内容',
+  );
+  writeFileSync(join(dir, 'MEMORY.md'), '- [构建](bg.md) — 构建必须用 JDK 21');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return dir;
+}
+
+function runRecall(args, env = {}) {
+  return spawnSync(process.execPath, [RECALL, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+}
+
+test('searchMemoryDirs 命中 description', (t) => {
+  const dir = setup(t);
+  const hits = searchMemoryDirs([dir], 'JDK');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].name, 'build-jdk21');
+  assert.equal(hits[0].type, 'reference');
+  assert.equal(hits[0].as_of, '2026-11-20');
+  assert.equal(hits[0].file, 'bg.md');
+  assert.equal(hits[0].dir, dir);
+  // 命中 description 时不需要正文片段。
+  assert.deepEqual(hits[0].snippets, []);
+});
+
+test('searchMemoryDirs 命中正文并给出片段', (t) => {
+  const dir = setup(t);
+  const hits = searchMemoryDirs([dir], 'Lombok');
+  assert.equal(hits.length, 1);
+  assert.ok(hits[0].snippets.length > 0);
+  assert.ok(hits[0].snippets[0].includes('Lombok'));
+});
+
+test('searchMemoryDirs 大小写不敏感', (t) => {
+  const dir = setup(t);
+  assert.equal(searchMemoryDirs([dir], 'jdk').length, 1);
+  assert.equal(searchMemoryDirs([dir], 'lOMBOK').length, 1);
+});
+
+test('searchMemoryDirs 匹配 name 且不产生片段', (t) => {
+  const dir = setup(t);
+  const hits = searchMemoryDirs([dir], 'build-jdk');
+  assert.equal(hits.length, 1);
+  assert.deepEqual(hits[0].snippets, []);
+});
+
+test('searchMemoryDirs 无命中返回空数组', (t) => {
+  const dir = setup(t);
+  assert.equal(searchMemoryDirs([dir], 'zzzz').length, 0);
+});
+
+test('searchMemoryDirs 跳过 MEMORY.md', (t) => {
+  const dir = setup(t);
+  assert.equal(searchMemoryDirs([dir], '构建').length, 1);
+  writeFileSync(join(dir, 'MEMORY.md'), '只出现在索引里的词');
+  assert.equal(searchMemoryDirs([dir], '只出现在索引里的词').length, 0);
+});
+
+test('searchMemoryDirs 安全跳过不存在的目录和读不了的文件', (t) => {
+  const dir = setup(t);
+  // 目录被当成 .md 文件读取时会抛 EISDIR；应跳过而不是让整次检索失败。
+  mkdirSync(join(dir, 'broken.md'));
+  const hits = searchMemoryDirs([join(dir, '__missing__'), dir], 'Lombok');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].name, 'build-jdk21');
+});
+
+test('searchMemoryDirs 无 frontmatter 时用文件名兜底', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-search-plain-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'plain-note.md'), '关键词 needle 在正文里');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const hits = searchMemoryDirs([dir], 'needle');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].name, 'plain-note');
+  assert.equal(hits[0].description, '');
+  assert.equal(hits[0].type, null);
+  assert.equal(hits[0].as_of, null);
+});
+
+test('searchMemoryDirs 汇总多个目录', (t) => {
+  const a = setup(t);
+  const root = mkdtempSync(join(tmpdir(), 'mg-search-b-'));
+  const b = join(root, 'memory');
+  mkdirSync(b, { recursive: true });
+  writeFileSync(join(b, 'dup.md'), '---\nname: another-jdk\ndescription: 另一条 JDK 记录\n---\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const hits = searchMemoryDirs([a, b], 'jdk');
+  assert.equal(hits.length, 2);
+});
+
+test('searchMemoryDirs 空关键词返回空数组', (t) => {
+  const dir = setup(t);
+  assert.deepEqual(searchMemoryDirs([dir], ''), []);
+});
+
+test('recall CLI：flag 在前时仍能提取关键词', (t) => {
+  const dir = setup(t);
+  const r = runRecall(['--memory-dir', dir, 'JDK']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /build-jdk21/);
+  assert.match(r.stdout, /找到 1 条/);
+});
+
+test('recall CLI：--all 在前时仍能提取关键词', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-recall-all-'));
+  const home = join(root, 'home');
+  const mem = join(root, 'projects', 'D--projects-x', 'memory');
+  mkdirSync(mem, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(mem, 'a.md'), '---\nname: build-jdk21\ndescription: 构建必须用 JDK 21\n---\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = { CLAUDE_PROJECTS_DIR: join(root, 'projects'), HOME: home, USERPROFILE: home };
+  for (const args of [['--all', 'JDK'], ['JDK', '--all']]) {
+    const r = runRecall(args, env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /build-jdk21/);
+  }
+});
+
+test('recall CLI：以单个连字符开头的关键词不被当成 flag', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-recall-dash-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'jvm.md'), '---\nname: jvm-args\ndescription: JVM 参数\n---\n\n启动加 -Xmx2g');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  for (const args of [
+    ['--memory-dir', dir, '-Xmx'],
+    ['--memory-dir', dir, '--', '-Xmx'],
+  ]) {
+    const r = runRecall(args);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /jvm-args/);
+    assert.match(r.stdout, /-Xmx2g/);
+  }
+});
+
+test('recall CLI：缺少关键词报用法错误', () => {
+  const r = runRecall(['--memory-dir', tmpdir()]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /用法/);
+});
+
+test('recall CLI：--memory-dir 缺值时报错退出', () => {
+  const r = runRecall(['JDK', '--memory-dir']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--memory-dir/);
+});

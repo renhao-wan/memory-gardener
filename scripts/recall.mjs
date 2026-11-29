@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+import { join } from 'node:path';
+import { searchMemoryDirs } from './lib/search.mjs';
+import { resolveScope } from './lib/store.mjs';
+
+const USAGE =
+  '用法：recall <关键词> [--all | --scope project|user|all] [--memory-dir <目录>] [--]';
+
+// 需要取值的选项；其余 `--xxx` 一律视为无值开关。
+const VALUE_OPTS = new Set(['--scope', '--memory-dir']);
+
+// 不能直接用 `args.find((a) => !a.startsWith('--'))`：
+// 1) 关键词可能以 `-` 开头（如 `-Xmx`），不能被当成开关丢掉；
+// 2) 必须先跳过选项后面的值，否则 `--memory-dir /x` 里的 `/x` 会被当成关键词。
+// 这里顺序扫描：需要值的选项吃掉下一个 token；`--` 之后的 token 一律当位置参数。
+function parseArgs(args) {
+  const positionals = [];
+  const values = new Map();
+  const flags = new Set();
+  let onlyPositional = false;
+
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (onlyPositional) {
+      positionals.push(arg);
+      continue;
+    }
+    if (arg === '--') {
+      onlyPositional = true;
+      continue;
+    }
+    if (VALUE_OPTS.has(arg)) {
+      const value = args[i + 1];
+      if (value === undefined || value.startsWith('--')) {
+        return { error: `${arg} 需要一个参数` };
+      }
+      values.set(arg, value);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      // 未知的长选项按无值开关处理，不吞掉后面的关键词。
+      flags.add(arg);
+      continue;
+    }
+    positionals.push(arg);
+  }
+
+  return { keyword: positionals[0], values, flags };
+}
+
+const parsed = parseArgs(process.argv.slice(2));
+
+if (parsed.error) {
+  process.stderr.write(`recall: ${parsed.error}\n${USAGE}\n`);
+  process.exit(2);
+}
+
+const keyword = parsed.keyword;
+if (typeof keyword !== 'string' || keyword === '') {
+  process.stderr.write(`recall: 缺少关键词\n${USAGE}\n`);
+  process.exit(1);
+}
+
+const scope = parsed.flags.has('--all') ? 'all' : (parsed.values.get('--scope') ?? 'project');
+const memoryDir = parsed.values.get('--memory-dir');
+const { dirs } = resolveScope({ scope, memoryDir });
+
+const hits = searchMemoryDirs(dirs, keyword);
+
+if (hits.length === 0) {
+  console.log(`没有找到包含「${keyword}」的记忆`);
+  process.exit(0);
+}
+
+console.log(`找到 ${hits.length} 条包含「${keyword}」的记忆\n`);
+for (const h of hits) {
+  const tag = [h.type, h.as_of].filter(Boolean).join(' · ');
+  console.log(`  ${h.name}${tag ? `  [${tag}]` : ''}`);
+  console.log(`    ${h.description || '（无描述）'}`);
+  console.log(`    ${join(h.dir, h.file)}`);
+  for (const s of h.snippets) console.log(`    … ${s} …`);
+  console.log('');
+}
