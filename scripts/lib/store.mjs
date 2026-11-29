@@ -1,10 +1,25 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+import { join, normalize, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
+// 与 Claude Code 上游一致：路径转义后超过 200 字符会截断并追加 36 进制哈希。
+const ENCODE_MAX = 200;
+
+function hash36(value) {
+  let h = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    h = ((h << 5) - h + value.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h).toString(36);
+}
+
 // Claude Code 的 projects 目录以「路径转义」命名：D:\projects\x -> D--projects-x
+// 用 normalize 而非 resolve：编码结果不应依赖 process.cwd()，也不应把相对路径扩展成绝对路径。
 export function encodeProjectPath(absPath) {
-  return resolve(absPath).replace(/[^A-Za-z0-9]/g, '-');
+  const normalized = normalize(absPath);
+  const encoded = normalized.replace(/[^A-Za-z0-9]/g, '-');
+  if (encoded.length <= ENCODE_MAX) return encoded;
+  return `${encoded.slice(0, ENCODE_MAX)}-${hash36(absPath)}`;
 }
 
 export function defaultProjectsRoot() {
@@ -12,23 +27,37 @@ export function defaultProjectsRoot() {
 }
 
 export function projectMemoryDir(cwd, projectsRoot = defaultProjectsRoot()) {
-  return join(projectsRoot, encodeProjectPath(cwd), 'memory');
+  if (cwd == null) {
+    throw new TypeError('projectMemoryDir: cwd 不能为空，请传入项目路径');
+  }
+  const root = projectsRoot ?? defaultProjectsRoot();
+  return join(root, encodeProjectPath(cwd), 'memory');
 }
 
 export function personalMemoryDir(homeDir = homedir()) {
-  return join(homeDir, '.claude', 'memory', 'personal');
+  const home = homeDir ?? homedir();
+  return join(home, '.claude', 'memory', 'personal');
 }
 
 function hasContent(dir) {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) return false;
-  return readdirSync(dir).some((f) => f.endsWith('.md'));
+  try {
+    if (!statSync(dir).isDirectory()) return false;
+    return readdirSync(dir).some((f) => f.endsWith('.md'));
+  } catch {
+    return false;
+  }
 }
 
 export function listProjectMemoryDirs(projectsRoot = defaultProjectsRoot()) {
-  if (!existsSync(projectsRoot)) return [];
-  return readdirSync(projectsRoot)
-    .map((name) => join(projectsRoot, name, 'memory'))
-    .filter(hasContent);
+  const root = projectsRoot ?? defaultProjectsRoot();
+  try {
+    if (!statSync(root).isDirectory()) return [];
+    return readdirSync(root)
+      .map((name) => join(root, name, 'memory'))
+      .filter(hasContent);
+  } catch {
+    return [];
+  }
 }
 
 export function resolveScope({
@@ -52,5 +81,7 @@ export function resolveScope({
     const personal = personalMemoryDir(homeDir);
     return { dirs: hasContent(personal) ? [personal] : [], kind: 'user' };
   }
-  return { dirs: [projectMemoryDir(cwd, root)], kind: 'project' };
+  const dir = projectMemoryDir(cwd, root);
+  // design.md 第 10 节：memory 目录不存在时静默跳过（新项目常见）。
+  return { dirs: hasContent(dir) ? [dir] : [], kind: 'project' };
 }
