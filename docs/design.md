@@ -92,7 +92,11 @@ metadata:
 
 ### 写入事件的覆盖面
 
-会话中写 memory 有两条路径：`Write`/`Edit` 工具直接写文件，或 `memory_write` 工具写入 store。guard 必须同时覆盖，否则漏检。
+会话中写 memory 有两条路径：`Write`/`Edit`/`MultiEdit` 工具直接写文件，或 `memory_write` 工具写入 store。
+
+**当前版本只覆盖前者**。`memory_write` 的 `tool_input.path` 是 store 内的相对路径（如 `/MEMORY.md`），hook stdin 里不含该 store 的根目录，无法可靠地把相对路径还原成绝对路径、再与当前项目的 memory 目录比对。宁可不提示，也不猜一个可能错的路径去误报。
+
+因此 guard 对 `Write`/`Edit`/`MultiEdit` 生效；`memory_write` 路径暂无校验。若后续能拿到 store 根目录（原生 hook 输入扩展），再补上这条路径。此项与 README「已知限制」一致。
 
 hook 反馈使用 `PostToolUse` 的 `additionalContext` 字段——非错误反馈，送达模型，对话不中断。不使用 exit 2。
 

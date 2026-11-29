@@ -437,3 +437,38 @@ test('guard.mjs 对非法 stdin 静默退出 0', () => {
   assert.equal(res.status, 0);
   assert.equal(res.stdout.trim(), '');
 });
+
+// ---------------------------------------------------------------- 子目录不误报
+
+test('写 memory 子目录里的同名文件时，不误报顶层同名文件的 finding', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-guard-sub-'));
+  const cwd = 'D:\work\sub-demo';
+  const memoryDir = join(root, encodeProjectPath(cwd), 'memory');
+  mkdirSync(join(memoryDir, 'scratch'), { recursive: true });
+  writeFileSync(join(memoryDir, 'MEMORY.md'), '');
+  // 顶层 a.md 有 error
+  writeFileSync(
+    join(memoryDir, 'a.md'),
+    '---\nname: wrong\ndescription: d\nmetadata:\n  type: project\n---\n',
+  );
+  // 子目录里的同名文件本身合规
+  writeFileSync(
+    join(memoryDir, 'scratch', 'a.md'),
+    '---\nname: a\ndescription: d\nmetadata:\n  type: feedback\n---\n',
+  );
+  try {
+    const input = {
+      session_id: 's-sub',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(memoryDir, 'scratch', 'a.md') },
+    };
+    assert.equal(guardMain(input, new Map(), { projectsRoot: root }).context, null);
+
+    // 写顶层同名文件时仍应提示
+    const topInput = { ...input, tool_input: { file_path: join(memoryDir, 'a.md') } };
+    assert.ok(guardMain(topInput, new Map(), { projectsRoot: root }).context);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

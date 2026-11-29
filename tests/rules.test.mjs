@@ -479,3 +479,62 @@ test('summarize 统计各级别数量', () => {
   ]);
   assert.deepEqual(s, { error: 2, warn: 1, info: 1, fixable: 3 });
 });
+
+const FEEDBACK = (name) =>
+  `---\nname: ${name}\ndescription: ${name} 的描述\nmetadata:\n  type: feedback\n---\n`;
+
+test('filename >=141 chars 的索引行标为不可自动修，不被截断销毁', (t) => {
+  // 超长文件名截断后会切掉 `) — ` 结构，parseIndexLine 解析不回，若标 fixable
+  // 会让 tidy 把它变成永不清不掉的残行，等于静默销毁索引记录。
+  const longFile = `${'a'.repeat(141)}.md`;
+  const dir = makeDir(t, {
+    [longFile]: FEEDBACK('a'),
+    'MEMORY.md': `- [X](${longFile}) — 描述\n`,
+  });
+  const findings = collectFindings(dir);
+  const tooLong = findings.find((f) => f.rule === 'index-line-too-long');
+  assert.equal(tooLong.fixable, false);
+});
+
+test('带引号的值不产生 type-invalid / as-of-invalid / name-mismatch', (t) => {
+  const dir = makeDir(t, {
+    'project-x.md':
+      '---\nname: "project-x"\ndescription: "d"\nmetadata:\n  type: "project"\n  as_of: "2026-01-01"\n---\n',
+    'MEMORY.md': '- [X](project-x.md) — d\n',
+  });
+  const rules = collectFindings(dir).map((f) => f.rule);
+  assert.ok(!rules.includes('type-invalid'), rules.join(','));
+  assert.ok(!rules.includes('as-of-invalid'), rules.join(','));
+  assert.ok(!rules.includes('name-mismatch'), rules.join(','));
+});
+
+test('索引写 ./a.md 时不再重复追加孤儿索引', (t) => {
+  const dir = makeDir(t, { 'a.md': FEEDBACK('a'), 'MEMORY.md': '- [A](./a.md) — d\n' });
+  applyFixes(dir, collectFindings(dir));
+  const mem = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  assert.equal(mem.trim().split(/\r?\n/).length, 1, mem);
+});
+
+test('索引指向 ../ 越界目标时本目录同名文件仍报孤儿', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-rules-trav-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, 'outside'), { recursive: true });
+  writeFileSync(join(root, 'outside', 'a.md'), 'x');
+  writeFileSync(join(dir, 'a.md'), FEEDBACK('a'));
+  writeFileSync(join(dir, 'MEMORY.md'), '- [A](../outside/a.md) — 越界\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const rules = collectFindings(dir).map((f) => f.rule);
+  assert.ok(rules.includes('index-orphan'), rules.join(','));
+});
+
+test('wikilink 带 #锚点时不误报断链，真断链仍报', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FEEDBACK('a') + '见 [[other#sec]] 与 [[missing#x]]\n',
+    'other.md': FEEDBACK('other'),
+    'MEMORY.md': '- [A](a.md) — a 的描述\n- [O](other.md) — other 的描述\n',
+  });
+  const broken = collectFindings(dir).filter((f) => f.rule === 'wikilink-broken');
+  assert.equal(broken.length, 1);
+  assert.match(broken[0].message, /missing#x/);
+});

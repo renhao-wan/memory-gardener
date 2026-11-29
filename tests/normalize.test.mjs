@@ -371,14 +371,15 @@ test('I2 链接变体全部按 basename 替换并保留原形式', (t) => {
   assert.ok(text.includes('[anchor](feedback-a-b.md#sec)'));
   assert.ok(text.includes('[angle](<feedback-a-b.md>)'));
   assert.ok(text.includes('[encoded](feedback-a-b.md)'));
-  assert.ok(text.includes('[sub](sub/feedback-a-b.md)'));
+  // 带真实目录前缀的链接指向别处的同名文件，本插件不改名它（memory 目录是扁平结构）。
+  // renameMap 只描述本目录，误改外链会把它打断，所以 sub/ 前缀原样保留。
+  assert.ok(text.includes('[sub](sub/feedback_a_b.md)'));
   assert.ok(text.includes('[ext](https://example.com/feedback_a_b.md)'));
   assert.ok(text.includes('[[feedback-a-b#sec]]'));
   assert.ok(!text.includes('./feedback_a_b'));
   assert.ok(!text.includes('(feedback_a_b.md'));
   assert.ok(!text.includes('<feedback_a_b.md>'));
   assert.ok(!text.includes('feedback%5Fa%5Fb'));
-  assert.ok(!text.includes('sub/feedback_a_b'));
 });
 
 // ---- I3：改名失败时 frontmatter 不得先改 ----
@@ -450,4 +451,31 @@ test('纯大小写改名列入 unresolved 且 reason 含大小写', (t) => {
   assert.ok(entry.reason.includes('大小写'));
   applyNormalizePlan(dir, plan);
   assert.ok(readdirSync(dir).includes('Feedback-Mixed-Case.md'));
+});
+
+test('跨目录同名链接（../other/a_b.md、sub/a_b.md）不被本目录改名波及', (t) => {
+  const dir = makeDir(t, {
+    'a_b.md': '---\nname: a_b\ndescription: x\nmetadata:\n  type: feedback\n---\n',
+    'notes.md':
+      '---\nname: notes\ndescription: x\nmetadata:\n  type: feedback\n---\n' +
+      '- [local](a_b.md)\n- [other](../other/a_b.md)\n- [sub](sub/a_b.md)\n',
+    'MEMORY.md': '- [a](a_b.md) — x\n',
+  });
+  applyNormalizePlan(dir, planNormalize(dir));
+  const text = readFileSync(join(dir, 'notes.md'), 'utf8');
+  assert.ok(text.includes('[local](a-b.md)'));
+  assert.ok(text.includes('[other](../other/a_b.md)'), '指向别处的外链不应被改');
+  assert.ok(text.includes('[sub](sub/a_b.md)'), '子目录外链不应被改');
+});
+
+test('--scope 取值非法时报错退出 2', () => {
+  const r = runNormalize(['--scope', 'bogus']);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /--scope/);
+});
+
+test('--scope 后跟选项时不被误吞，报错退出 2', () => {
+  // 回归：`--scope --json` 曾把 --json 当成 scope 值，静默落 project。
+  const r = runNormalize(['--scope', '--json']);
+  assert.equal(r.code, 2, r.out);
 });

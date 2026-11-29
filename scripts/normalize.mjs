@@ -5,10 +5,6 @@ import { resolveScope } from './lib/store.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
-const opt = (name) => {
-  const i = args.indexOf(name);
-  return i === -1 ? undefined : args[i + 1];
-};
 
 const USAGE =
   '用法：normalize [--scope project|user|all | all] [--memory-dir <目录>] [--apply] [--json]';
@@ -25,7 +21,20 @@ function readMemoryDir() {
   return value;
 }
 
-const scope = opt('--scope') ?? (flag('all') ? 'all' : 'project');
+// 与 tidy 一致：--scope 缺值、误吞下一个选项或取值非法时报错退出。
+const SCOPES = new Set(['project', 'user', 'all']);
+function readScope() {
+  const i = args.indexOf('--scope');
+  if (i === -1) return flag('all') ? 'all' : 'project';
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith('--') || !SCOPES.has(value)) {
+    process.stderr.write(`normalize: --scope 需要 project、user 或 all\n${USAGE}\n`);
+    process.exit(2);
+  }
+  return value;
+}
+
+const scope = readScope();
 const apply = flag('--apply');
 const asJson = flag('--json');
 const memoryDir = readMemoryDir();

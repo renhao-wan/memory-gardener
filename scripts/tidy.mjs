@@ -7,10 +7,6 @@ import { renderText, renderJson } from './lib/report.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
-const opt = (name) => {
-  const i = args.indexOf(name);
-  return i === -1 ? undefined : args[i + 1];
-};
 
 const USAGE = '用法：tidy [--scope project|user|all | all] [--memory-dir <目录>] [--json]';
 
@@ -26,8 +22,22 @@ function readMemoryDir() {
   return value;
 }
 
+// 与 --memory-dir 同理：缺值、误吞下一个选项、或给了非法取值都报错退出。
+// 否则 `--scope --json` 会把 `--json` 当成 scope 值，静默落到 project，用户以为生效了。
+const SCOPES = new Set(['project', 'user', 'all']);
+function readScope() {
+  const i = args.indexOf('--scope');
+  if (i === -1) return flag('all') ? 'all' : 'project';
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith('--') || !SCOPES.has(value)) {
+    process.stderr.write(`tidy: --scope 需要 project、user 或 all\n${USAGE}\n`);
+    process.exit(2);
+  }
+  return value;
+}
+
 // `/memory-gardener:tidy all` 由 skill 翻译成裸 `all` 或 `--scope all`，两种都认。
-const scope = opt('--scope') ?? (flag('all') ? 'all' : 'project');
+const scope = readScope();
 const asJson = flag('--json');
 const memoryDir = readMemoryDir();
 

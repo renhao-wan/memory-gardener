@@ -271,6 +271,10 @@ function mapLinkTarget(raw, renameMap) {
   const slash = decoded.lastIndexOf('/');
   const dir = slash === -1 ? '' : decoded.slice(0, slash + 1);
   const base = slash === -1 ? decoded : decoded.slice(slash + 1);
+  // renameMap 只描述本目录的改名。带真实目录前缀的链接（../other/a.md、sub/a.md）
+  // 指向的是别处的同名文件，本目录改名不该波及它，否则会把没改过的外链打断。
+  // 只放行无前缀与 `./` 前缀；`./` 前缀在改写后原样保留。
+  if (dir !== '' && dir !== './') return null;
   const to = renameMap.get(base);
   if (!to) return null;
   const next = `${dir}${to}${anchor}`;

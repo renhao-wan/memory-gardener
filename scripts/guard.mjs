@@ -28,10 +28,18 @@ export function isMemoryPath(filePath, memoryDir) {
   if (!filePath || !memoryDir.trim()) return false;
   const file = pathKey(filePath);
   const dir = pathKey(memoryDir);
-  // 约定：memory 目录为扁平结构，子目录不参与检查。以下前缀判断会把子目录里的文件
-  // 也算作命中（如 memory/sub/a.md），但 collectFindings 只扫描 memory 目录第一层，
-  // 因此子目录内的写入既不会产生 finding 也不会触发提示——这是有意为之，不另做拦截。
+  // 前缀判断会把子目录里的文件也算作「memory 路径」。是否真的检查由 isDirectChild 决定：
+  // memory 目录约定为扁平结构，子目录里的文件不参与检查。
   return file === dir || file.startsWith(`${dir}/`);
+}
+
+// 目标是否是 memoryDir 的直接子文件（不是更深层的子目录文件）。
+// 子目录里的同名文件不能拿 basename 去匹配顶层文件的 finding。
+export function isDirectChild(filePath, memoryDir) {
+  const file = pathKey(filePath);
+  const dir = pathKey(memoryDir);
+  if (!file.startsWith(`${dir}/`)) return false;
+  return !file.slice(dir.length + 1).includes('/');
 }
 
 export function buildContext(findings) {
@@ -148,6 +156,10 @@ export function guardMain(hookInput, state = new Map(), { projectsRoot } = {}) {
     return { context: null };
   }
   if (!isMemoryPath(targetPath, memoryDir)) return { context: null };
+  // 只检查 memory 目录第一层的直接文件。子目录里的同名文件（memory/scratch/a.md）
+  // basename 与顶层 a.md 相同，若继续按 basename 匹配，会把顶层 a.md 的 finding
+  // 误报到一次毫不相干的子目录写入上。memory 目录约定为扁平结构，子目录直接跳过。
+  if (!isDirectChild(targetPath, memoryDir)) return { context: null };
 
   const targetBase = String(targetPath).split(/[\\/]/).pop();
   const sessionId = input.session_id ?? 'unknown';

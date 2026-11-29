@@ -44,6 +44,17 @@ function stripCode(text) {
     .replace(/`[^`\n]*`/g, '');
 }
 
+// 把索引行里的 target 归一成与磁盘文件列表同基准的键：去 `./`、Windows 下折叠大小写。
+// 但**不**剥掉真实目录段（`../x/a.md`、`sub/a.md`）：那些指向别处，若归一成 basename
+// 会冒领本目录同名文件、掩盖真孤儿。这类 target 原样保留，自然不会命中本目录文件列表。
+function diskKey(target) {
+  let base = String(target).replace(/\\/g, '/');
+  // 只折叠开头的 `./`；中间或开头的 `../`、`sub/` 都是真实目录段，保留。
+  base = base.replace(/^\.\//, '');
+  if (base.includes('/')) return base;
+  return process.platform === 'win32' ? base.toLowerCase() : base;
+}
+
 // 在规则侧预演 fixer 的补索引动作：候选行能否被 parseIndexLine 原样解回。
 // 返回 null 表示可修，否则返回不可修原因。fixer 的标题固定取文件名、描述取
 // frontmatter.description（缺失时为占位），且整行会被截到 INDEX_LINE_MAX。
@@ -127,16 +138,25 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
       // trim 会让 `[a]( a.md)` 与磁盘上的 ` a.md` 对不上，每轮重复补索引。
       const target = parsed.file;
       if (!target) return;
-      indexed.add(target);
+      // 但 `./a.md`、`sub/../a.md`、Windows 下 `A.md` 与磁盘的 `a.md` 指向同一文件，
+      // 若按字面比较会被当成孤儿，每轮追加一条重复索引。归一成 basename（按平台折叠大小写）
+      // 再入集合，orphan 判定与它同基准，就不会重复追加。index-target-missing 仍用原始
+      // path 判断存在性，`../` 这类越界目标照旧命中。
+      indexed.add(diskKey(target));
       const length = charLength(line.trim());
       if (length > INDEX_LINE_MAX) {
+        // 截断前先预演：截完若解析不回原文件名（文件名 ≥141 字符时会切掉结构），
+        // 自动修会把这条索引变成无法识别也永远清不掉的残行，等于静默销毁索引记录。
+        // 与 index-orphan 的判定同基准：不可解析就不标可修，交人工处理。
+        const fixed = truncateIndexLine(line);
+        const stillValid = parseIndexLine(fixed)?.file === target;
         findings.push({
           rule: 'index-line-too-long',
           level: LEVELS.ERROR,
           file: MEMORY_MD,
           line: i + 1,
           message: `索引行 ${length} 字符，超过 ${INDEX_LINE_MAX}`,
-          fixable: true,
+          fixable: stillValid,
         });
       }
       if (!isFile(join(memoryDir, parsed.file))) {
@@ -153,7 +173,7 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
   }
 
   for (const file of files) {
-    if (!indexReadFailed && !indexed.has(file)) {
+    if (!indexReadFailed && !indexed.has(diskKey(file))) {
       // 补索引前先预演 fixer 的候选行并回解析：解析不回原文件名（文件名含 `)`/`]`
       // 或超长到丢结构）时，补进去的行每轮都会被当成新孤儿，索引无限增长。
       const reason = orphanUnfixableReason(file, memoryDir, readFile);
@@ -291,7 +311,11 @@ function checkMemoryFile(memoryDir, file, knownNames, findings, readFile) {
     const target = m[1].trim();
     if (!target || seen.has(target)) continue;
     seen.add(target);
-    if (!knownNames.has(target) && !knownNames.has(target.replace(/\.md$/i, ''))) {
+    // [[other#section]] 的 #section 是锚点，不是文件名的一部分；查目标前先截掉，
+    // 否则合法的锚点链接会被误报断链。子目录前缀同理只取 basename。
+    const bare = target.split('#')[0].replace(/\.md$/i, '');
+    const name = bare.slice(bare.lastIndexOf('/') + 1);
+    if (!knownNames.has(target) && !knownNames.has(target.replace(/\.md$/i, '')) && !knownNames.has(name)) {
       findings.push({
         rule: 'wikilink-broken',
         level: LEVELS.WARN,

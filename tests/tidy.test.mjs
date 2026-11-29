@@ -186,3 +186,17 @@ test('I-3 tidy 单文件写失败时报告已成功的改动', (t) => {
   assert.ok(r.out.includes('已修复'), '应报告失败前已落盘的改动');
   assert.ok(r.out.includes('a.md'));
 });
+
+test('--scope 取值非法时报错退出 2', (t) => {
+  const dir = makeDir(t, { 'MEMORY.md': '' });
+  const r = runTidy(t, ['--memory-dir', dir, '--scope', 'bogus']);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /--scope/);
+});
+
+test('--scope 后跟选项时不被误吞，报错退出 2', (t) => {
+  // 回归：`--scope --json` 曾把 --json 当成 scope 值，静默落 project。
+  const dir = makeDir(t, { 'MEMORY.md': '' });
+  const r = runTidy(t, ['--memory-dir', dir, '--scope', '--json']);
+  assert.equal(r.code, 2, r.out);
+});
