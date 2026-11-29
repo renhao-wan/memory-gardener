@@ -195,7 +195,7 @@ capture 保证的是**完整性和一致性**，不是更严格的格式——�
 
 **行为**：找出在多个项目中重复出现的 feedback 类记忆，提议提升到 personal store。
 
-**判定**：`description` 相似度超过阈值（默认 0.8）且出现在 ≥2 个项目。
+**判定**：`name` 或 `description` 的 bigram Dice 相似度取较大值超过阈值（默认 0.8），且出现在 ≥2 个项目。只用 `description` 不行——同一指导在不同项目里常被写成完全不同的措辞（实测样例仅 0.17），`name` 反而保留了共同主题词（0.81）。
 
 **写入位置**：`~/.claude/memory/personal/`。该目录不存在时创建。
 
@@ -305,7 +305,7 @@ memory-gardener/
 | `index-target-missing` | error | 是 | 索引指向的文件不存在 |
 | `index-orphan` | warn | 视情况 | 文件未被索引收录；补出的索引行必须能被 `parseIndexLine` 解析回原文件名且不超 150 字符，否则不可自动修（文件名含 `)` 或 `](` 组合、或过长（≥141 字符）时不可自动修，需人工处理索引） |
 | `wikilink-broken` | warn | 否 | `[[target]]` 不存在 |
-| `duplicate-description` | info | 否 | 描述高度相似 |
+| `duplicate-description` | info | 否 | 同目录内两条记忆的 `description` bigram Dice 相似度 ≥0.8 |
 
 guard 只处理 error 级。tidy 处理 error + 可自动修的 warn。
 

@@ -14,6 +14,7 @@ import {
   isValidDate,
   KEBAB_RE,
 } from './canonical.mjs';
+import { similarity } from './similarity.mjs';
 
 export const LEVELS = { ERROR: 'error', WARN: 'warn', INFO: 'info' };
 
@@ -167,7 +168,44 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
     checkMemoryFile(memoryDir, file, knownNames, findings, readFile);
   }
 
+  checkDuplicateDescriptions(memoryDir, files, findings, readFile);
+
   return findings;
+}
+
+// Task 9：同目录内两条记忆的描述高度相似（bigram Dice ≥ 0.8）时提示重复。
+// info 级、不自动修——合并哪条、保留哪条需要人确认。跨项目的同类重复归 promote。
+// 只指向后出现的那条，并在消息里点名先出现的那条，避免一对重复报两次。
+const DUPLICATE_DESCRIPTION_THRESHOLD = 0.8;
+
+function checkDuplicateDescriptions(memoryDir, files, findings, readFile) {
+  const entries = [];
+  for (const file of files) {
+    let text;
+    try {
+      text = readFile(join(memoryDir, file), 'utf8');
+    } catch {
+      continue;
+    }
+    const { frontmatter } = parseFrontmatter(text);
+    const description = typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
+    if (!description) continue;
+    entries.push({ file, description });
+  }
+
+  for (let i = 0; i < entries.length; i += 1) {
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const score = similarity(entries[i].description, entries[j].description);
+      if (score < DUPLICATE_DESCRIPTION_THRESHOLD) continue;
+      findings.push({
+        rule: 'duplicate-description',
+        level: LEVELS.INFO,
+        file: entries[j].file,
+        message: `描述与 ${entries[i].file} 高度相似（${score.toFixed(2)}），可能是重复记忆`,
+        fixable: false,
+      });
+    }
+  }
 }
 
 function checkMemoryFile(memoryDir, file, knownNames, findings, readFile) {

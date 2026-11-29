@@ -379,10 +379,11 @@ test('wikilink 目标存在时不报', (t) => {
 });
 
 test('CRLF 的 MEMORY.md 不误报', (t) => {
+  // 两条描述刻意不同：本测试只关心 CRLF 索引解析，避免被 duplicate-description 干扰。
   const dir = makeDir(t, {
     'MEMORY.md': '- [A](a.md) — 描述\r\n- [B](b.md) — 描述\r\n',
     'a.md': validFile('a'),
-    'b.md': validFile('b'),
+    'b.md': descFile('b', '另一条完全不同的描述'),
   });
   const findings = collectFindings(dir);
   assert.deepEqual(findings, []);
@@ -418,6 +419,55 @@ test('代码块与行内代码里的 [[...]] 不当作 wikilink', (t) => {
   });
   const findings = collectFindings(dir);
   assert.equal(findings.filter((f) => f.rule === 'wikilink-broken').length, 0);
+});
+
+// Task 9：同目录内两条记忆描述高度相似时提示重复（info 级，不自动修）。
+const descFile = (name, description) =>
+  `---\nname: ${name}\ndescription: ${description}\nmetadata:\n  type: feedback\n---\n\n正文`;
+
+test('duplicate-description：同目录描述完全相同的两条报 info', (t) => {
+  const desc = '解释业务概念时用业务类比和影响范围，不要罗列接口签名';
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n- [B](b.md) — 描述',
+    'a.md': descFile('a', desc),
+    'b.md': descFile('b', desc),
+  });
+  const findings = collectFindings(dir).filter((f) => f.rule === 'duplicate-description');
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].level, 'info');
+  assert.equal(findings[0].fixable, false);
+  // 指向后者，并在消息里点名与之重复的前者，方便人工合并。
+  assert.equal(findings[0].file, 'b.md');
+  assert.match(findings[0].message, /a\.md/);
+});
+
+test('duplicate-description：描述不相似不报', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n- [B](b.md) — 描述',
+    'a.md': descFile('a', '本地与远程分叉时用 merge'),
+    'b.md': descFile('b', '禁止写数据库'),
+  });
+  assert.equal(collectFindings(dir).filter((f) => f.rule === 'duplicate-description').length, 0);
+});
+
+test('duplicate-description：描述完全相同按阈值 0.8 命中，跨目录不归本规则', (t) => {
+  // 本规则只看同目录；跨项目由 promote 负责（similarity.test.mjs 覆盖）。
+  const desc = '同样的描述内容测试';
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述',
+    'a.md': descFile('a', desc),
+  });
+  assert.equal(collectFindings(dir).filter((f) => f.rule === 'duplicate-description').length, 0);
+});
+
+test('duplicate-description：三条互不相似时不互相连坐', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n- [B](b.md) — 描述\n- [C](c.md) — 描述',
+    'a.md': descFile('a', '本地与远程分叉时用 merge'),
+    'b.md': descFile('b', '禁止写数据库'),
+    'c.md': descFile('c', '解释时用类比'),
+  });
+  assert.equal(collectFindings(dir).filter((f) => f.rule === 'duplicate-description').length, 0);
 });
 
 test('summarize 统计各级别数量', () => {
