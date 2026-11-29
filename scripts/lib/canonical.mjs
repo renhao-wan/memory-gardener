@@ -6,8 +6,10 @@ export const TYPE_REQUIRES_AS_OF = new Set(['project']);
 const INDEX_LINE_RE = /^-\s+\[(.+?)\]\(([^)]+\.md)\)\s+—[ \t]*(.*)$/;
 const FRONTMATTER_OPEN_RE = /^---[ \t]*\r?\n/;
 const FRONTMATTER_CLOSE_RE = /^---[ \t]*\r?$/m;
-const YAML_KEY_RE = /^\s*[A-Za-z0-9_.-]+\s*:/;
-const YAML_ITEM_RE = /^\s*-\s+\S/;
+// 键名允许带引号（"name"/'name'）与非 ASCII（中文键）；未加引号的键不含空白与冒号。
+// 冒号后需跟空白或行尾，避免把 `https://...` 这类正文行误判成键值对。
+const YAML_KEY_LINE_RE = /^\s*(?:"[^"]*"|'[^']*'|[^\s#:]+)\s*:(?:[ \t]|$)/;
+const YAML_COMMENT_RE = /^\s*#/;
 
 export function parseFrontmatter(text) {
   const errors = [];
@@ -37,25 +39,39 @@ export function parseFrontmatter(text) {
 
 function parseStructuredYaml(raw) {
   if (!raw.trim()) return {};
-  const structured = raw
-    .split(/\r?\n/)
-    .every(
-      (line) => !line.trim() || YAML_KEY_RE.test(line) || YAML_ITEM_RE.test(line) || /^\s/.test(line),
-    );
-  if (!structured) return null;
-  return parseSimpleYaml(raw);
+  let hasKeyValue = false;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    // YAML 注释行与 Markdown 标题在文本上不可区分，这里统一按注释接受。
+    if (YAML_COMMENT_RE.test(line)) continue;
+    if (YAML_KEY_LINE_RE.test(line)) {
+      hasKeyValue = true;
+      continue;
+    }
+    if (/^\s/.test(line)) continue; // 缩进行：续行 / 块标量 / 嵌套映射
+    if (/^\s*-\s+\S/.test(line)) continue; // 顶层数组项
+    return null; // 明显正文特征
+  }
+  // 只有围栏内出现 key: value 才认为它是 frontmatter；
+  // 否则是正文开头的水平分隔线（M-2），整段按正文处理。
+  return hasKeyValue ? parseSimpleYaml(raw) : null;
+}
+
+function unquoteKey(key) {
+  const m = /^(["'])(.*)\1$/.exec(key);
+  return m ? m[2] : key;
 }
 
 function parseSimpleYaml(raw) {
   const result = {};
   let currentKey = null;
   for (const rawLine of raw.split(/\r?\n/)) {
-    if (!rawLine.trim()) continue;
+    if (!rawLine.trim() || YAML_COMMENT_RE.test(rawLine)) continue;
     const indented = /^\s+/.test(rawLine);
     const line = rawLine.trim();
     const idx = line.indexOf(':');
     if (idx === -1) continue;
-    const key = line.slice(0, idx).trim();
+    const key = unquoteKey(line.slice(0, idx).trim());
     const value = line.slice(idx + 1).trim();
     if (indented && currentKey) {
       if (typeof result[currentKey] !== 'object' || result[currentKey] === null) {

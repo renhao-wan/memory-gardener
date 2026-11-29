@@ -97,9 +97,58 @@ test('正文中的水平分隔线不被当作 frontmatter 闭合（M-2）', () =
   assert.equal(body, '上半段\n\n---\n\n下半段');
 });
 
+test('无 key: value 的围栏整体按正文返回，不吞掉中段 ---（NEW-1）', () => {
+  const text = '---\n这是一段正文\n---\n\n正文';
+  const { frontmatter, body, errors } = parseFrontmatter(text);
+  assert.deepEqual(frontmatter, {});
+  assert.equal(body, text);
+  assert.deepEqual(errors, []);
+});
+
+test('不以 --- 开头时，正文中段的 --- 不触发 frontmatter 解析（NEW-1）', () => {
+  const text = '# 标题\n\n正文\n\n---\n\n下半段';
+  const { frontmatter, body } = parseFrontmatter(text);
+  assert.deepEqual(frontmatter, {});
+  assert.equal(body, text);
+});
+
+test('含 YAML 注释行的 frontmatter 能正常解析（NEW-1）', () => {
+  const text = '---\nname: a\ndescription: b\n# 维护说明\nmetadata:\n  type: user\n---\n\n正文';
+  const { frontmatter, body, errors } = parseFrontmatter(text);
+  assert.deepEqual(frontmatter, {
+    name: 'a',
+    description: 'b',
+    metadata: { type: 'user' },
+  });
+  assert.equal(body, '正文');
+  assert.deepEqual(errors, []);
+});
+
+test('围栏内只有注释、没有键值对时整段按正文返回（NEW-1）', () => {
+  const text = '---\n# 维护说明\n---\n\n正文';
+  const { frontmatter, body, errors } = parseFrontmatter(text);
+  assert.deepEqual(frontmatter, {});
+  assert.equal(body, text);
+  assert.deepEqual(errors, []);
+});
+
+test('带引号的键能解析（NEW-1）', () => {
+  const { frontmatter } = parseFrontmatter('---\n"name": a\n\'description\': b\n---\n\n正文');
+  assert.equal(frontmatter.name, 'a');
+  assert.equal(frontmatter.description, 'b');
+});
+
+test('非 ASCII 键能解析（NEW-1）', () => {
+  const { frontmatter } = parseFrontmatter('---\n中文键: 值\nname: a\n---\n\n正文');
+  assert.equal(frontmatter['中文键'], '值');
+  assert.equal(frontmatter.name, 'a');
+});
+
 test('isValidDate 拒绝不存在的日期，接受合法日期（M-3）', () => {
   assert.equal(isValidDate('2026-11-29'), true);
+  assert.equal(isValidDate('2026-02-28'), true);
   assert.equal(isValidDate('2024-02-29'), true);
+  assert.equal(isValidDate('2025-02-29'), false);
   assert.equal(isValidDate('2026-02-31'), false);
   assert.equal(isValidDate('2026-13-01'), false);
   assert.equal(isValidDate('2026-1-1'), false);
