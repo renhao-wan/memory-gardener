@@ -435,3 +435,19 @@ test('I4 规范后仍不合法的文件名进 unresolved', (t) => {
   assert.ok(plan.unresolved.some((u) => u.file === 'feedback_中文.md'));
   assert.equal(plan.renames.length, 0);
 });
+
+// 纯大小写改名在大小写不敏感文件系统上无法执行，必须进 unresolved 而不是假报改名。
+test('纯大小写改名列入 unresolved 且 reason 含大小写', (t) => {
+  const dir = makeDir(t, {
+    'Feedback-Mixed-Case.md':
+      '---\nname: Feedback-Mixed-Case\ndescription: x\nmetadata:\n  type: feedback\n---\n\n正文',
+    'MEMORY.md': '- [m](Feedback-Mixed-Case.md) — x\n',
+  });
+  const plan = planNormalize(dir);
+  assert.equal(plan.renames.length, 0);
+  const entry = plan.unresolved.find((u) => u.file === 'Feedback-Mixed-Case.md');
+  assert.ok(entry, '纯大小写改名应进 unresolved');
+  assert.ok(entry.reason.includes('大小写'));
+  applyNormalizePlan(dir, plan);
+  assert.ok(readdirSync(dir).includes('Feedback-Mixed-Case.md'));
+});

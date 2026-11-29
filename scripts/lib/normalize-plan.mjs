@@ -377,6 +377,16 @@ export function planNormalize(memoryDir) {
 
     const targetFile = `${kebabBase}.md`;
     if (targetFile !== file) {
+      // 纯大小写改名在大小写不敏感文件系统（Windows NTFS / macOS 默认）上无法自动执行：
+      // apply 阶段 existsSync(to) 恒为 true，会被静默跳过并报告“已执行 0 处改动”，
+      // 下次 plan 又报同一改名，形成假进度。直接交人工处理，不假装能改。
+      if (targetFile.toLowerCase() === file.toLowerCase()) {
+        unresolved.push({
+          file,
+          reason: '仅大小写不同的改名在大小写不敏感文件系统上无法自动执行，请手动处理',
+        });
+        continue;
+      }
       if (targetCount.get(targetFile) > 1) {
         unresolved.push({
           file,
