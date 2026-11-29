@@ -3,7 +3,7 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Write|Edit|memory_write",
+        "matcher": "Write|Edit|MultiEdit|memory_write",
         "hooks": [
           {
             "type": "command",

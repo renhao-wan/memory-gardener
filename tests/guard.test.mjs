@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  existsSync,
+} from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -15,6 +24,7 @@ import {
   createFileState,
 } from '../scripts/guard.mjs';
 import { encodeProjectPath } from '../scripts/lib/store.mjs';
+import { INDEX_LINE_MAX } from '../scripts/lib/canonical.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/guard.mjs', import.meta.url));
 
@@ -76,6 +86,13 @@ test('buildContext 带行号时输出 file:line', () => {
   assert.ok(ctx.includes('MEMORY.md:7'));
 });
 
+test('buildContext 文案使用 INDEX_LINE_MAX 而非硬编码', () => {
+  const ctx = buildContext([
+    { rule: 'e', level: 'error', file: 'a.md', message: 'm', fixable: false },
+  ]);
+  assert.ok(ctx.includes(`不超 ${INDEX_LINE_MAX} 字符`));
+});
+
 // ---------------------------------------------------------------- 去重状态
 
 test('同一问题提示两次后不再提示', () => {
@@ -100,9 +117,10 @@ test('不同 key 互不影响', () => {
 
 // ---------------------------------------------------------------- extractPath
 
-test('extractPath 对 Write/Edit 返回 file_path', () => {
+test('extractPath 对 Write/Edit/MultiEdit 返回 file_path', () => {
   assert.equal(extractPath('Write', { file_path: '/x/a.md' }), '/x/a.md');
   assert.equal(extractPath('Edit', { file_path: '/x/a.md' }), '/x/a.md');
+  assert.equal(extractPath('MultiEdit', { file_path: '/x/a.md', edits: [] }), '/x/a.md');
 });
 
 test('extractPath 对 memory_write 返回 null（已知限制）', () => {
@@ -139,6 +157,31 @@ test('createFileState 在文件损坏时从空状态起步', () => {
     writeFileSync(file, 'not json');
     const s = createFileState(file);
     assert.equal(s.get('any'), undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('createFileState flush 清理超过 24 小时的状态文件，保留新文件', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mg-guard-stale-'));
+  try {
+    const file = join(dir, 'current.json');
+    const stale = join(dir, 'stale.json');
+    const fresh = join(dir, 'fresh.json');
+    writeFileSync(stale, '{}');
+    writeFileSync(fresh, '{}');
+    writeFileSync(join(dir, 'keep.txt'), '');
+    // 把 stale 的 mtime 拨到 48 小时前。
+    const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    utimesSync(stale, old, old);
+
+    const s = createFileState(file);
+    recordEmit(s, 's|a.md|r');
+    s.flush();
+
+    assert.equal(existsSync(stale), false);
+    assert.equal(existsSync(fresh), true);
+    assert.equal(existsSync(join(dir, 'keep.txt')), true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -254,16 +297,99 @@ test('guardMain 合规文件不提示', () => {
   }
 });
 
+test('guardMain 写合规单文件时不报 MEMORY.md 的存量 error', () => {
+  // MEMORY.md 里有一行超长索引（error），但本次写入的是合规的 b.md，不应提示。
+  const longLine = `- [B](b.md) — ${'x'.repeat(200)}\n`;
+  const { root, cwd } = setupProject({
+    'MEMORY.md': longLine,
+    'b.md': '---\nname: b\ndescription: 合规\nmetadata:\n  type: feedback\n---\n正文\n',
+  });
+  try {
+    const input = {
+      session_id: 'stale',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'b.md') },
+    };
+    assert.equal(guardMain(input, new Map(), { projectsRoot: root }).context, null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardMain 写 MEMORY.md 时仍会报 MEMORY.md 的 error', () => {
+  const longLine = `- [B](b.md) — ${'x'.repeat(200)}\n`;
+  const { root, cwd } = setupProject({
+    'MEMORY.md': longLine,
+    'b.md': '---\nname: b\ndescription: 合规\nmetadata:\n  type: feedback\n---\n正文\n',
+  });
+  try {
+    const input = {
+      session_id: 'mem',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'MEMORY.md') },
+    };
+    const { context } = guardMain(input, new Map(), { projectsRoot: root });
+    assert.ok(context);
+    assert.ok(context.includes('MEMORY.md'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardMain 目标文件名大小写不一致仍能匹配并提示', () => {
+  const { root, cwd } = setupProject({ 'MEMORY.md': '- [B](b.md) — x\n', 'b.md': BAD_FILE });
+  try {
+    // 磁盘上是 b.md，写入路径写成 B.md。
+    const input = {
+      session_id: 'case',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'B.md') },
+    };
+    const { context } = guardMain(input, new Map(), { projectsRoot: root });
+    assert.ok(context);
+    assert.ok(context.includes('as_of'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardMain 识别 MultiEdit 工具', () => {
+  const { root, cwd } = setupProject({ 'MEMORY.md': '- [B](b.md) — x\n', 'b.md': BAD_FILE });
+  try {
+    const input = {
+      session_id: 'multi',
+      cwd,
+      tool_name: 'MultiEdit',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'b.md'), edits: [] },
+    };
+    const { context } = guardMain(input, new Map(), { projectsRoot: root });
+    assert.ok(context);
+    assert.ok(context.includes('as_of'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------- 端到端：stdin/stdout
+
+// e2e 测试会真正写 os.tmpdir() 下的去重状态文件，用随机 session_id 并清理，
+// 避免上一次运行留下的计数污染下一次（否则第 3 次起会被去重逻辑静默）。
+function sidStatePath(sessionId) {
+  return join(tmpdir(), 'memory-gardener-guard', `${sessionId}.json`);
+}
 
 test('guard.mjs 对合规写入输出空（退出码 0）', () => {
   const { root, cwd } = setupProject({
     'MEMORY.md': '- [Ok](ok.md) — 正常\n',
     'ok.md': '---\nname: ok\ndescription: 正常\nmetadata:\n  type: feedback\n---\n正文\n',
   });
+  const sessionId = `e2e-ok-${randomUUID()}`;
   try {
     const input = {
-      session_id: 'e2e-ok',
+      session_id: sessionId,
       cwd,
       tool_name: 'Write',
       tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'ok.md') },
@@ -277,14 +403,16 @@ test('guard.mjs 对合规写入输出空（退出码 0）', () => {
     assert.equal(res.stdout.trim(), '');
   } finally {
     rmSync(root, { recursive: true, force: true });
+    rmSync(sidStatePath(sessionId), { force: true });
   }
 });
 
 test('guard.mjs 对不合规写入输出 hookSpecificOutput.additionalContext', () => {
   const { root, cwd } = setupProject({ 'MEMORY.md': '- [B](b.md) — x\n', 'b.md': BAD_FILE });
+  const sessionId = `e2e-bad-${randomUUID()}`;
   try {
     const input = {
-      session_id: 'e2e-bad',
+      session_id: sessionId,
       cwd,
       tool_name: 'Write',
       tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'b.md') },
@@ -300,6 +428,7 @@ test('guard.mjs 对不合规写入输出 hookSpecificOutput.additionalContext', 
     assert.ok(out.hookSpecificOutput.additionalContext.includes('as_of'));
   } finally {
     rmSync(root, { recursive: true, force: true });
+    rmSync(sidStatePath(sessionId), { force: true });
   }
 });
 

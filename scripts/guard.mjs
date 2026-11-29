@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { collectFindings } from './lib/rules.mjs';
 import { projectMemoryDir } from './lib/store.mjs';
+import { INDEX_LINE_MAX } from './lib/canonical.mjs';
 
 const MAX_EMITS = 2;
-const MEMORY_TOOLS = new Set(['Write', 'Edit', 'memory_write']);
+const MEMORY_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'memory_write']);
 
 // 非目标文件不读内容。collectFindings 会遍历目录并对每个 .md 做检查，
 // guard 只需要被写入的文件和 MEMORY.md（design 第 5.1 节「性能」），
@@ -27,6 +28,9 @@ export function isMemoryPath(filePath, memoryDir) {
   if (!filePath || !memoryDir.trim()) return false;
   const file = pathKey(filePath);
   const dir = pathKey(memoryDir);
+  // 约定：memory 目录为扁平结构，子目录不参与检查。以下前缀判断会把子目录里的文件
+  // 也算作命中（如 memory/sub/a.md），但 collectFindings 只扫描 memory 目录第一层，
+  // 因此子目录内的写入既不会产生 finding 也不会触发提示——这是有意为之，不另做拦截。
   return file === dir || file.startsWith(`${dir}/`);
 }
 
@@ -37,7 +41,7 @@ export function buildContext(findings) {
   return [
     '记忆格式检查发现问题，请修正后再继续：',
     ...lines,
-    '规则见 memory-gardener 的 canonical form：name 等于文件名、metadata.type 四选一、project 类型必须有 as_of（YYYY-MM-DD）、索引行不超 150 字符。',
+    `规则见 memory-gardener 的 canonical form：name 等于文件名、metadata.type 四选一、project 类型必须有 as_of（YYYY-MM-DD）、索引行不超 ${INDEX_LINE_MAX} 字符。`,
   ].join('\n');
 }
 
@@ -51,6 +55,27 @@ export function recordEmit(state, key) {
 
 // 每个 hook 调用是独立进程，内存 Map 不跨调用保留，因此去重计数落盘到 os.tmpdir()。
 // 只提供 get/set/flush 三个操作，guardMain 对 Map 与文件状态一视同仁。
+const STATE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// 每个 session 一个状态文件，永不清理会累积数千个。flush 时顺带删掉状态目录下
+// 超过 24 小时未修改的 .json；任何异常都吞掉，清理失败不影响主流程。
+function cleanupStaleStateFiles(dir) {
+  try {
+    const now = Date.now();
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue;
+      const full = join(dir, name);
+      try {
+        if (now - statSync(full).mtimeMs > STATE_MAX_AGE_MS) unlinkSync(full);
+      } catch {
+        // 单个文件删不掉（被占用等）就跳过，下次 flush 再试。
+      }
+    }
+  } catch {
+    // 目录不存在或不可读，忽略。
+  }
+}
+
 export function createFileState(file) {
   let raw = {};
   try {
@@ -70,8 +95,10 @@ export function createFileState(file) {
     },
     flush() {
       try {
-        mkdirSync(dirname(file), { recursive: true });
+        const dir = dirname(file);
+        mkdirSync(dir, { recursive: true });
         writeFileSync(file, JSON.stringify(Object.fromEntries(map)));
+        cleanupStaleStateFiles(dir);
       } catch {
         // 去重状态写不进去只影响提示次数，不应影响会话。
       }
@@ -81,7 +108,7 @@ export function createFileState(file) {
 
 export function extractPath(toolName, toolInput) {
   if (!toolInput || typeof toolInput !== 'object') return null;
-  if (toolName === 'Write' || toolName === 'Edit') {
+  if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') {
     const p = toolInput.file_path;
     return typeof p === 'string' && p ? p : null;
   }
@@ -94,10 +121,15 @@ export function extractPath(toolName, toolInput) {
   return null;
 }
 
+// 大小写归一后比较：Windows 下 `A.md` 与磁盘上的 `a.md` 是同一个文件。
+function sameName(a, b) {
+  return String(a).toLowerCase() === String(b).toLowerCase();
+}
+
 function targetedReadFile(targetBase) {
   return (path, encoding) => {
     const base = String(path).split(/[\\/]/).pop();
-    if (base === 'MEMORY.md' || base === targetBase) return readFileSync(path, encoding);
+    if (base === 'MEMORY.md' || sameName(base, targetBase)) return readFileSync(path, encoding);
     return STUB_DOC;
   };
 }
@@ -128,10 +160,13 @@ export function guardMain(hookInput, state = new Map(), { projectsRoot } = {}) {
     return { context: null };
   }
 
+  // 只收与本次写入相关的 finding：目标文件自己的，以及（仅当写入的就是 MEMORY.md 时）MEMORY.md 的。
+  // 这样写一个合规的 b.md 不会连带报出 MEMORY.md 里与本此写入无关的存量问题。
+  // 文件名比较大小写不敏感（Windows 下 A.md 与 a.md 是同一文件）。
   const relevant = findings.filter((f) => {
     // design 第 10 节：MEMORY.md 缺失由 tidy 创建，guard 不处理。
     if (f.rule === 'memory-md-missing') return false;
-    return f.file === targetBase || f.file === 'MEMORY.md';
+    return sameName(f.file, targetBase);
   });
 
   const keyFor = (f) => `${sessionId}|${f.file}|${f.rule}`;
