@@ -145,6 +145,20 @@ test('连续跑 3 次 tidy，无法补索引的文件不再让 MEMORY.md 行数�
   assert.equal(readFileSync(join(dir, 'MEMORY.md'), 'utf8').match(/— 描述/g).length, 1);
 });
 
+test('前导空格的文件名连续跑 3 次 tidy，MEMORY.md 行数不增长', (t) => {
+  const dir = makeDir(t, {
+    ' a.md': FM(' a'),
+    'MEMORY.md': '- [ a]( a.md) — 描述\n',
+  });
+
+  const lineCount = () => readFileSync(join(dir, 'MEMORY.md'), 'utf8').split(/\r?\n/).length;
+  const before = lineCount();
+  runTidy(t, ['--memory-dir', dir]);
+  runTidy(t, ['--memory-dir', dir]);
+  runTidy(t, ['--memory-dir', dir]);
+  assert.equal(lineCount(), before, '三次运行后行数不应增长');
+});
+
 test('I-3 tidy 单文件写失败时报告已成功的改动', (t) => {
   const dir = makeDir(t, {
     'a.md': FM('wrong-a'),

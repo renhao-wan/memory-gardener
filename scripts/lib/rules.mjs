@@ -121,7 +121,9 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
     lines.forEach((line, i) => {
       const parsed = parseIndexLine(line);
       if (!parsed) return;
-      const target = parsed.file.trim();
+      // 与文件列表同基准：都用 MEMORY.md 里的字面文件名，不 trim。
+      // trim 会让 `[a]( a.md)` 与磁盘上的 ` a.md` 对不上，每轮重复补索引。
+      const target = parsed.file;
       if (!target) return;
       indexed.add(target);
       const length = charLength(line.trim());

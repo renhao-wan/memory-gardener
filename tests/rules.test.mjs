@@ -189,6 +189,15 @@ test('M-1 文件名含 ) 的孤儿不可自动修，避免每轮追加脏行', (
   assert.equal(ok.fixable, true);
 });
 
+test('索引文件名与磁盘一致（含前导空格）时不报孤儿', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [ a]( a.md) — 描述\n',
+    ' a.md': validFile(' a'),
+  });
+  const findings = collectFindings(dir);
+  assert.equal(findings.filter((f) => f.rule === 'index-orphan').length, 0);
+});
+
 test('超长文件名的孤儿不可自动修，避免每轮追加残行', (t) => {
   const longName = 'a'.repeat(141);
   const dir = makeDir(t, {
