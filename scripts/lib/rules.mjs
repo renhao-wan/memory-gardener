@@ -39,7 +39,7 @@ function stripCode(text) {
     .replace(/`[^`\n]*`/g, '');
 }
 
-export function collectFindings(memoryDir) {
+export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
   const findings = [];
   // design.md 第 10 节：memory 目录不存在时静默跳过（新项目常见），不报 MEMORY.md 缺失。
   if (!isDirectory(memoryDir)) return findings;
@@ -67,11 +67,14 @@ export function collectFindings(memoryDir) {
   }
   const knownNames = new Set(files.map((f) => f.replace(/\.md$/, '')));
 
+  // MEMORY.md 读取失败时无从判断谁是孤儿，跳过整轮孤儿检查，避免「每个文件都报 orphan」的级联误报。
+  // 注意与「MEMORY.md 缺失」区分：缺失时索引为空是事实，仍需把文件报成孤儿，交给 fixer 补索引。
+  let indexReadFailed = false;
   const indexed = new Set();
   if (hasMemoryMd) {
     let text = null;
     try {
-      text = readFileSync(memoryMdPath, 'utf8');
+      text = readFile(memoryMdPath, 'utf8');
     } catch {
       findings.push({
         rule: 'file-unreadable',
@@ -81,6 +84,7 @@ export function collectFindings(memoryDir) {
         fixable: false,
       });
     }
+    indexReadFailed = text === null;
     const lines = text === null ? [] : text.split(/\r?\n/);
     lines.forEach((line, i) => {
       const parsed = parseIndexLine(line);
@@ -113,7 +117,7 @@ export function collectFindings(memoryDir) {
   }
 
   for (const file of files) {
-    if (!indexed.has(file)) {
+    if (!indexReadFailed && !indexed.has(file)) {
       findings.push({
         rule: 'index-orphan',
         level: LEVELS.WARN,
@@ -122,16 +126,16 @@ export function collectFindings(memoryDir) {
         fixable: true,
       });
     }
-    checkMemoryFile(memoryDir, file, knownNames, findings);
+    checkMemoryFile(memoryDir, file, knownNames, findings, readFile);
   }
 
   return findings;
 }
 
-function checkMemoryFile(memoryDir, file, knownNames, findings) {
+function checkMemoryFile(memoryDir, file, knownNames, findings, readFile) {
   let text;
   try {
-    text = readFileSync(join(memoryDir, file), 'utf8');
+    text = readFile(join(memoryDir, file), 'utf8');
   } catch {
     findings.push({
       rule: 'file-unreadable',
@@ -181,7 +185,9 @@ function checkMemoryFile(memoryDir, file, knownNames, findings) {
         level: LEVELS.ERROR,
         file,
         message: `name 不是 kebab-case：${name}`,
-        fixable: true,
+        // 不自动修：fixer 只改 frontmatter 的 name、不改文件名，
+        // 把 name 改成 kebab 后会与文件名不一致，触发 name-mismatch 再改回去，形成死循环。
+        fixable: false,
       });
     }
   }
@@ -198,47 +204,7 @@ function checkMemoryFile(memoryDir, file, knownNames, findings) {
   }
 
   const meta = frontmatter.metadata;
-  const type = typeof meta === 'object' && meta !== null ? meta.type : undefined;
-  if (!type) {
-    findings.push({
-      rule: 'frontmatter-missing',
-      level: LEVELS.ERROR,
-      file,
-      message: '缺少 metadata.type',
-      fixable: false,
-    });
-  } else if (!TYPES.includes(type)) {
-    findings.push({
-      rule: 'type-invalid',
-      level: LEVELS.ERROR,
-      file,
-      message: `type 不在四类内：${type}`,
-      fixable: false,
-    });
-  } else if (TYPE_REQUIRES_AS_OF.has(type)) {
-    const asOf = meta.as_of;
-    if (!asOf) {
-      findings.push({
-        rule: 'as-of-missing',
-        level: LEVELS.ERROR,
-        file,
-        message: `${type} 类型缺少 as_of`,
-        fixable: false,
-      });
-    }
-  }
-
-  // as_of 对 project 是必需，对 reference 等类型可选；但只要写了就必须是合法日期。
-  const asOf = typeof meta === 'object' && meta !== null ? meta.as_of : undefined;
-  if (asOf && !isValidDate(asOf)) {
-    findings.push({
-      rule: 'as-of-invalid',
-      level: LEVELS.ERROR,
-      file,
-      message: `as_of 应是合法的 YYYY-MM-DD 日期：${asOf}`,
-      fixable: false,
-    });
-  }
+  checkTypeAndAsOf(meta, file, findings);
 
   // 代码块与行内代码里的 [[...]] 是文档示例，不是 wikilink，需要先剥离。
   const prose = stripCode(text);
@@ -258,6 +224,50 @@ function checkMemoryFile(memoryDir, file, knownNames, findings) {
         fixable: false,
       });
     }
+  }
+}
+
+// type 非法时直接 return：as_of 的必需性与格式都依赖 type，
+// 同一文件再报一条 as-of-* 只是无谓噪音（M-4）。
+function checkTypeAndAsOf(meta, file, findings) {
+  const type = typeof meta === 'object' && meta !== null ? meta.type : undefined;
+  if (!type) {
+    findings.push({
+      rule: 'frontmatter-missing',
+      level: LEVELS.ERROR,
+      file,
+      message: '缺少 metadata.type',
+      fixable: false,
+    });
+  } else if (!TYPES.includes(type)) {
+    findings.push({
+      rule: 'type-invalid',
+      level: LEVELS.ERROR,
+      file,
+      message: `type 不在四类内：${type}`,
+      fixable: false,
+    });
+    return;
+  } else if (TYPE_REQUIRES_AS_OF.has(type) && !meta.as_of) {
+    findings.push({
+      rule: 'as-of-missing',
+      level: LEVELS.ERROR,
+      file,
+      message: `${type} 类型缺少 as_of`,
+      fixable: false,
+    });
+  }
+
+  // as_of 对 project 是必需，对 reference 等类型可选；但只要写了就必须是合法日期。
+  const asOf = typeof meta === 'object' && meta !== null ? meta.as_of : undefined;
+  if (asOf && !isValidDate(asOf)) {
+    findings.push({
+      rule: 'as-of-invalid',
+      level: LEVELS.ERROR,
+      file,
+      message: `as_of 应是合法的 YYYY-MM-DD 日期：${asOf}`,
+      fixable: false,
+    });
   }
 }
 

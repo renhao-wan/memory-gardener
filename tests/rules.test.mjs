@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectFindings, summarize, LEVELS } from '../scripts/lib/rules.mjs';
@@ -27,6 +27,14 @@ test('缺 MEMORY.md 报 error', (t) => {
   const dir = makeDir(t, { 'a.md': validFile('a') });
   const findings = collectFindings(dir);
   assert.ok(findings.some((f) => f.rule === 'memory-md-missing' && f.level === 'error'));
+});
+
+test('缺 MEMORY.md 时仍把文件报成孤儿（交给 fixer 补索引）', (t) => {
+  // 与「MEMORY.md 读取失败」区分：缺失时索引为空是事实，不算级联误报。
+  const dir = makeDir(t, { 'a.md': validFile('a'), 'b.md': validFile('b') });
+  const findings = collectFindings(dir);
+  assert.ok(findings.some((f) => f.rule === 'memory-md-missing' && f.level === 'error'));
+  assert.equal(findings.filter((f) => f.rule === 'index-orphan').length, 2);
 });
 
 test('memory 目录不存在时静默返回空', () => {
@@ -60,6 +68,17 @@ test('type 不在四类内报 error', (t) => {
   });
   const findings = collectFindings(dir);
   assert.ok(findings.some((f) => f.rule === 'type-invalid'));
+});
+
+test('type 不合法时不再额外校验 as_of', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述',
+    'a.md': validFile('a', 'unknown', '\n  as_of: 2026/11/29'),
+  });
+  const findings = collectFindings(dir);
+  assert.ok(findings.some((f) => f.rule === 'type-invalid'));
+  // M-4：type 非法时 as_of 的必需性与格式都无从谈起，不应再报第二条 error。
+  assert.equal(findings.filter((f) => f.rule === 'as-of-missing' || f.rule === 'as-of-invalid').length, 0);
 });
 
 test('project 类型缺 as_of 报 error', (t) => {
@@ -157,13 +176,31 @@ test('name 与文件名不一致报 error', (t) => {
   assert.equal(f.fixable, true);
 });
 
-test('name 非 kebab-case 报 error', (t) => {
+test('name 非 kebab-case 报 error 且不可自动修', (t) => {
   const dir = makeDir(t, {
     'MEMORY.md': '- [Bad](bad-name.md) — 描述',
     'bad-name.md': validFile('Bad_Name'),
   });
   const findings = collectFindings(dir);
-  assert.ok(findings.some((f) => f.rule === 'name-not-kebab'));
+  const f = findings.find((x) => x.rule === 'name-not-kebab');
+  assert.ok(f);
+  // I-1：fixer 只改 frontmatter 的 name、不改文件名，自动修会与 name-mismatch 互相覆盖。
+  assert.equal(f.fixable, false);
+});
+
+test('name 与文件名一致但非 kebab 时只报 name-not-kebab，且不可自动修', (t) => {
+  // 死循环场景：feedback_old.md / name: feedback_old。
+  // 若 name-not-kebab 可自动修，fixer 会把 name 改成 feedback-old，
+  // 下一轮就报 name-mismatch，再改回 feedback_old，反复无穷。
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [Old](feedback_old.md) — 描述',
+    'feedback_old.md': validFile('feedback_old'),
+  });
+  const findings = collectFindings(dir);
+  assert.equal(findings.find((x) => x.rule === 'name-mismatch'), undefined);
+  const f = findings.find((x) => x.rule === 'name-not-kebab');
+  assert.ok(f);
+  assert.equal(f.fixable, false);
 });
 
 test('缺 description 报 frontmatter-missing', (t) => {
@@ -182,6 +219,65 @@ test('缺 metadata 报 frontmatter-missing', (t) => {
   });
   const findings = collectFindings(dir);
   assert.ok(findings.some((f) => f.rule === 'frontmatter-missing' && /metadata/.test(f.message)));
+});
+
+test('frontmatter 未闭合报 frontmatter-malformed', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述',
+    'a.md': '---\nname: a\ndescription: 描述\nmetadata:\n  type: feedback\n\n正文里没有闭合分隔线',
+  });
+  const findings = collectFindings(dir);
+  const f = findings.find((x) => x.rule === 'frontmatter-malformed');
+  assert.ok(f);
+  assert.equal(f.level, 'error');
+  assert.equal(f.file, 'a.md');
+  assert.equal(f.fixable, false);
+});
+
+test('文件读取失败报 file-unreadable warn 且不中断其他文件', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n- [Bad](bad.md) — 描述',
+    'a.md': validFile('a'),
+    'bad.md': validFile('bad'),
+  });
+  // 真实文件权限在 CI/Windows 上不可靠，直接注入一个对 bad.md 抛 EACCES 的 readFile。
+  const readFile = (path, encoding) => {
+    if (path === join(dir, 'bad.md')) {
+      const err = new Error('EACCES: permission denied');
+      err.code = 'EACCES';
+      throw err;
+    }
+    return readFileSync(path, encoding);
+  };
+  const findings = collectFindings(dir, { readFile });
+  const f = findings.find((x) => x.rule === 'file-unreadable');
+  assert.ok(f);
+  assert.equal(f.level, 'warn');
+  assert.equal(f.file, 'bad.md');
+  assert.equal(f.fixable, false);
+  // 读取失败的文件不参与其余检查，也不会让同目录的合法文件漏检。
+  assert.equal(findings.filter((x) => x.file === 'bad.md' && x.rule !== 'file-unreadable').length, 0);
+  assert.equal(findings.filter((x) => x.file === 'a.md' && x.level === 'error').length, 0);
+});
+
+test('MEMORY.md 读取失败时跳过孤儿检查', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述',
+    'a.md': validFile('a'),
+    'b.md': validFile('b'),
+  });
+  const readFile = (path, encoding) => {
+    if (path === join(dir, 'MEMORY.md')) {
+      throw new Error('EACCES: permission denied');
+    }
+    return readFileSync(path, encoding);
+  };
+  const findings = collectFindings(dir, { readFile });
+  assert.ok(findings.some((x) => x.rule === 'file-unreadable' && x.file === 'MEMORY.md'));
+  // M-3：索引读失败时 indexed 为空，不能据此把每个文件都判成孤儿。
+  assert.equal(findings.filter((x) => x.rule === 'index-orphan').length, 0);
+  // 单个文件的检查不受影响。
+  assert.equal(findings.filter((x) => x.file === 'a.md' && x.level === 'error').length, 0);
 });
 
 test('wikilink 断链报 warn', (t) => {
