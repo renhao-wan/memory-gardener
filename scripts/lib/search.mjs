@@ -28,15 +28,39 @@ function isLowSurrogate(code) {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
+// toLowerCase 可能改变 UTF-16 长度（如 İ U+0130 小写后是 2 个单元），
+// 直接拿小写串里的下标去切原文会偏移。逐 code point 构建映射：
+// starts[i]/ends[i] 是小写串第 i 个单元对应的原文区间。
+function buildLowerIndex(text) {
+  const parts = [];
+  const starts = [];
+  const ends = [];
+  let original = 0;
+  for (const ch of text) {
+    const lower = ch.toLowerCase();
+    parts.push(lower);
+    for (let i = 0; i < lower.length; i += 1) {
+      starts.push(original);
+      ends.push(original + ch.length);
+    }
+    original += ch.length;
+  }
+  return { lower: parts.join(''), starts, ends };
+}
+
 // 正文里可能多处命中；最多取 MAX_SNIPPETS 条不重复片段，方便用户判断上下文。
 function snippetsAround(text, needle) {
   const out = [];
-  const haystack = text.toLowerCase();
+  const { lower, starts, ends } = buildLowerIndex(text);
   let from = 0;
   while (out.length < MAX_SNIPPETS) {
-    const idx = haystack.indexOf(needle, from);
+    const idx = lower.indexOf(needle, from);
     if (idx === -1) break;
-    const snippet = sliceAround(text, idx, needle.length);
+    // 把小写串中的匹配区间映射回原文，再基于原文切片。
+    // 匹配可能从某个 code point 的中间开始（变长小写），取所覆盖原文区间的首尾。
+    const matchStart = starts[idx];
+    const matchEnd = ends[idx + needle.length - 1];
+    const snippet = sliceAround(text, matchStart, matchEnd - matchStart);
     if (!out.includes(snippet)) out.push(snippet);
     from = idx + needle.length;
   }
@@ -60,7 +84,9 @@ export function searchMemoryDirs(dirs, keyword) {
   for (const dir of dirs ?? []) {
     let files;
     try {
-      files = readdirSync(dir).filter((f) => f.endsWith('.md') && !isIndexFile(f)).sort();
+      files = readdirSync(dir)
+        .filter((f) => f.toLowerCase().endsWith('.md') && !isIndexFile(f))
+        .sort();
     } catch {
       // design.md 第 10 节：目录不存在或不可读时静默跳过。
       continue;
@@ -78,7 +104,7 @@ export function searchMemoryDirs(dirs, keyword) {
       const { frontmatter, body } = parseFrontmatter(text);
       const name = nonEmpty(frontmatter.name)
         ? unquoteValue(frontmatter.name.trim())
-        : file.replace(/\.md$/, '');
+        : file.replace(/\.md$/i, '');
       const description = nonEmpty(frontmatter.description)
         ? unquoteValue(frontmatter.description.trim())
         : '';

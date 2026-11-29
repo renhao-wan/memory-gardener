@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { searchMemoryDirs } from '../scripts/lib/search.mjs';
+import { encodeProjectPath } from '../scripts/lib/store.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RECALL = join(HERE, '..', 'scripts', 'recall.mjs');
@@ -27,10 +28,11 @@ function setup(t) {
   return dir;
 }
 
-function runRecall(args, env = {}) {
+function runRecall(args, env = {}, cwd) {
   return spawnSync(process.execPath, [RECALL, ...args], {
     encoding: 'utf8',
     env: { ...process.env, ...env },
+    cwd,
   });
 }
 
@@ -116,6 +118,33 @@ test('searchMemoryDirs 汇总多个目录', (t) => {
   assert.equal(hits.length, 2);
 });
 
+test('searchMemoryDirs 片段偏移不受小写变长字符影响', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-search-unicode-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  // İ (U+0130) 小写后是 2 个 UTF-16 单元，会令小写串下标大于原文下标；
+  // 偏移量需超过片段半径（40），否则错误下标仍可能碰巧覆盖关键词。
+  writeFileSync(join(dir, 'unicode.md'), `${'İ'.repeat(80)} 关键词 NEEDLE 出现在这里`);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const hits = searchMemoryDirs([dir], 'needle');
+  assert.equal(hits.length, 1);
+  assert.ok(hits[0].snippets.length > 0);
+  assert.ok(hits[0].snippets[0].includes('NEEDLE'), hits[0].snippets[0]);
+});
+
+test('searchMemoryDirs 检索大写扩展名 .MD 文件', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-search-upper-'));
+  const dir = join(root, 'memory');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'NOTE.MD'), '---\nname: upper-note\ndescription: 大写扩展名条目\n---\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const hits = searchMemoryDirs([dir], '大写扩展名');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].file, 'NOTE.MD');
+});
+
 test('searchMemoryDirs 空关键词返回空数组', (t) => {
   const dir = setup(t);
   assert.deepEqual(searchMemoryDirs([dir], ''), []);
@@ -144,6 +173,46 @@ test('recall CLI：--all 在前时仍能提取关键词', (t) => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /build-jdk21/);
   }
+});
+
+test('recall CLI：默认范围包含 personal store', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-recall-default-'));
+  const home = join(root, 'home');
+  const cwd = join(root, 'proj');
+  const personal = join(home, '.claude', 'memory', 'personal');
+  mkdirSync(personal, { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(
+    join(personal, 'pref.md'),
+    '---\nname: personal-pref\ndescription: 跨项目共性偏好 personal-only-kw\n---\n',
+  );
+  // 当前项目 memory 只有内容，不含该关键词，确保命中来自 personal。
+  const projectMem = join(root, 'projects', encodeProjectPath(cwd), 'memory');
+  mkdirSync(projectMem, { recursive: true });
+  writeFileSync(join(projectMem, 'p.md'), '---\nname: project-note\ndescription: 项目内条目\n---\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = { CLAUDE_PROJECTS_DIR: join(root, 'projects'), HOME: home, USERPROFILE: home };
+  const r = runRecall(['personal-only-kw'], env, cwd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /personal-pref/);
+});
+
+test('recall CLI：personal 为空时默认范围不因缺失报错', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-recall-nopersonal-'));
+  const home = join(root, 'home');
+  const cwd = join(root, 'proj');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+  const projectMem = join(root, 'projects', encodeProjectPath(cwd), 'memory');
+  mkdirSync(projectMem, { recursive: true });
+  writeFileSync(join(projectMem, 'p.md'), '---\nname: project-note\ndescription: 项目内关键词\n---\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = { CLAUDE_PROJECTS_DIR: join(root, 'projects'), HOME: home, USERPROFILE: home };
+  const r = runRecall(['项目内关键词'], env, cwd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /project-note/);
 });
 
 test('recall CLI：以单个连字符开头的关键词不被当成 flag', (t) => {

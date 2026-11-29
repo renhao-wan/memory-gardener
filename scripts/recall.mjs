@@ -1,10 +1,21 @@
 #!/usr/bin/env node
 import { join } from 'node:path';
 import { searchMemoryDirs } from './lib/search.mjs';
-import { resolveScope } from './lib/store.mjs';
+import { resolveScope, personalMemoryDir, hasMemoryContent } from './lib/store.mjs';
 
 const USAGE =
   '用法：recall <关键词> [--all | --scope project|user|all] [--memory-dir <目录>] [--]';
+
+// design.md 5.4：默认范围是「当前项目 + personal store」。
+// resolveScope 的 project 只返回项目目录，这里把 personal 显式并进来；
+// personal 无内容时不加入，避免多查一个空目录。显式 --memory-dir 仍只查指定目录。
+function resolveRecallDirs({ scope, memoryDir }) {
+  const { dirs } = resolveScope({ scope, memoryDir });
+  if (memoryDir || scope !== 'project') return dirs;
+  const personal = personalMemoryDir();
+  if (!hasMemoryContent(personal) || dirs.includes(personal)) return dirs;
+  return [...dirs, personal];
+}
 
 // 需要取值的选项；其余 `--xxx` 一律视为无值开关。
 const VALUE_OPTS = new Set(['--scope', '--memory-dir']);
@@ -64,7 +75,7 @@ if (typeof keyword !== 'string' || keyword === '') {
 
 const scope = parsed.flags.has('--all') ? 'all' : (parsed.values.get('--scope') ?? 'project');
 const memoryDir = parsed.values.get('--memory-dir');
-const { dirs } = resolveScope({ scope, memoryDir });
+const dirs = resolveRecallDirs({ scope, memoryDir });
 
 const hits = searchMemoryDirs(dirs, keyword);
 

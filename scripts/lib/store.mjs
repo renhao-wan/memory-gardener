@@ -39,10 +39,12 @@ export function personalMemoryDir(homeDir = homedir()) {
   return join(home, '.claude', 'memory', 'personal');
 }
 
-function hasContent(dir) {
+// 目录存在且至少有一个 .md 文件才算「有内容」；recall 也用它判断 personal 是否要纳入默认范围。
+// 扩展名比较统一 lower-case，与 search.mjs 一致（Windows 上 NOTE.MD 也应算 markdown）。
+export function hasMemoryContent(dir) {
   try {
     if (!statSync(dir).isDirectory()) return false;
-    return readdirSync(dir).some((f) => f.endsWith('.md'));
+    return readdirSync(dir).some((f) => f.toLowerCase().endsWith('.md'));
   } catch {
     return false;
   }
@@ -54,7 +56,7 @@ export function listProjectMemoryDirs(projectsRoot = defaultProjectsRoot()) {
     if (!statSync(root).isDirectory()) return [];
     return readdirSync(root)
       .map((name) => join(root, name, 'memory'))
-      .filter(hasContent);
+      .filter((dir) => hasMemoryContent(dir));
   } catch {
     return [];
   }
@@ -74,14 +76,14 @@ export function resolveScope({
   if (scope === 'all') {
     const dirs = listProjectMemoryDirs(root);
     const personal = personalMemoryDir(homeDir);
-    if (hasContent(personal)) dirs.push(personal);
+    if (hasMemoryContent(personal)) dirs.push(personal);
     return { dirs, kind: 'all' };
   }
   if (scope === 'user') {
     const personal = personalMemoryDir(homeDir);
-    return { dirs: hasContent(personal) ? [personal] : [], kind: 'user' };
+    return { dirs: hasMemoryContent(personal) ? [personal] : [], kind: 'user' };
   }
   const dir = projectMemoryDir(cwd, root);
   // design.md 第 10 节：memory 目录不存在时静默跳过（新项目常见）。
-  return { dirs: hasContent(dir) ? [dir] : [], kind: 'project' };
+  return { dirs: hasMemoryContent(dir) ? [dir] : [], kind: 'project' };
 }
