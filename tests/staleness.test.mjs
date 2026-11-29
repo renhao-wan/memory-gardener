@@ -240,3 +240,15 @@ test('CLI：--memory-dir 缺值时报用法错误', () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--memory-dir/);
 });
+
+test('type 是原型链键（constructor/toString/__proto__）时不误判为过时', (t) => {
+  // type 来自 frontmatter，可能是任意字符串；用 `in` 会命中原型链上的键。
+  const dir = setup(t, [
+    ['c.md', 'constructor', '2000-01-01'],
+    ['s.md', 'toString', '2000-01-01'],
+    ['p.md', '__proto__', '2000-01-01'],
+    ['ok.md', 'project', '2000-01-01'],
+  ]);
+  const entries = findStale([dir], { now: new Date('2026-11-30T00:00:00Z') });
+  assert.deepEqual(entries.map((e) => e.file), ['ok.md']);
+});

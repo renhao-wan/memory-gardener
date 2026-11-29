@@ -1,0 +1,14 @@
+{
+  "name": "memory-gardener",
+  "version": "0.1.0",
+  "description": "Keep Claude Code auto memory consistent: automatic guard on write, plus tidy, normalize, recall, capture, promote and stale commands.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "license": "MIT"
+}

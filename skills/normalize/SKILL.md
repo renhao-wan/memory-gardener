@@ -1,0 +1,32 @@
+---
+name: normalize
+description: 把存量 memory 迁移到统一格式。当用户说「统一记忆格式」「迁移旧记忆」「一堆下划线命名的记忆」「文件名不规范」，或调用 /memory-gardener:normalize 时使用。默认只输出计划，加 apply 才真正执行。
+---
+
+# 迁移存量记忆
+
+normalize 会改文件名并同步索引链接，失败会留下断链，因此**默认只出计划，必须显式 `--apply` 才落盘**。
+
+## 参数
+
+| 用户说 | 脚本参数 |
+|---|---|
+| （无） | 无（只出计划） |
+| 「执行」「应用」「改吧」 | `--apply` |
+| 「所有项目」 | `--scope all` |
+
+## 步骤
+
+1. 先跑计划：`node "${CLAUDE_PLUGIN_ROOT}/scripts/normalize.mjs"`（按需加 `--scope all`）。
+2. 把计划贴给用户，重点标出**改名列表**（`旧名 → 新名`）和**需人工确认**段落。
+3. 用户确认执行后，加 `--apply` 再跑一次。
+4. 报告实际改动数与仍然 unresolved 的条目。
+
+## 必须向用户讲清楚的
+
+- 改名会同时改写 `MEMORY.md` 的索引链接和正文里的 `[[wikilink]]`，一次完成。
+- 三类文件名会被迁移：`feedback_xxx.md` → `feedback-xxx.md`；`feedback-xxx.md` 保留文件名只统一 frontmatter；`xxx-status.md` 等无前缀文件从内容或 `modified` 推断 type 后写入 frontmatter。
+- 推断不出的项（`type` 无法判定、`as_of` 无法推断、改名目标冲突、纯大小写改名）不会猜，列进「需人工确认」。
+- 执行前每个被改文件都会留一份 `.bak-<时间戳>` 备份。
+
+不要在用户没看到改名列表前就加 `--apply`。

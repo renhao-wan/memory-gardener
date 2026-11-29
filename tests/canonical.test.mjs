@@ -154,3 +154,14 @@ test('isValidDate 拒绝不存在的日期，接受合法日期（M-3）', () =>
   assert.equal(isValidDate('2026-1-1'), false);
   assert.equal(isValidDate(''), false);
 });
+
+test('带引号的值会被剥离，不影响后续规则判定', () => {
+  // 引号是合法的 YAML 写法；若保留引号，rules 会把 name/type 判成非法。
+  const { frontmatter } = parseFrontmatter(
+    '---\nname: "project-x"\ndescription: \'带引号描述\'\nmetadata:\n  type: "project"\n  as_of: "2026-01-01"\n---\n\n正文',
+  );
+  assert.equal(frontmatter.name, 'project-x');
+  assert.equal(frontmatter.description, '带引号描述');
+  assert.equal(frontmatter.metadata.type, 'project');
+  assert.equal(frontmatter.metadata.as_of, '2026-01-01');
+});

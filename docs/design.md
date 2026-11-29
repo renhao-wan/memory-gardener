@@ -100,7 +100,7 @@ hook 反馈使用 `PostToolUse` 的 `additionalContext` 字段——非错误反
 
 ### 5.1 guard（自动）
 
-**触发**：`PostToolUse` hook，matcher 覆盖 `Write`、`Edit`、`memory_write`。
+**触发**：`PostToolUse` hook，matcher 覆盖 `Write`、`Edit`、`MultiEdit`、`memory_write`。
 
 **行为**：校验 canonical form，发现问题通过 `additionalContext` 回传给 Claude，由它当场补正。用户不介入。
 

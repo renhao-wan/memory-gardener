@@ -80,10 +80,10 @@ function parseSimpleYaml(raw) {
       if (typeof result[currentKey] !== 'object' || result[currentKey] === null) {
         result[currentKey] = {};
       }
-      result[currentKey][key] = value;
+      result[currentKey][key] = unquoteValue(value);
     } else {
       currentKey = key;
-      result[key] = value === '' ? '' : value;
+      result[key] = value === '' ? '' : unquoteValue(value);
     }
   }
   return result;

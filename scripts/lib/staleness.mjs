@@ -61,7 +61,9 @@ export function findStale(dirs, { now = new Date(), thresholds = DEFAULT_THRESHO
         frontmatter.metadata && typeof frontmatter.metadata === 'object' ? frontmatter.metadata : {};
       const type = meta.type;
       // 只检查 project / reference；未知类型与 user / feedback 一并跳过。
-      if (!type || !(type in thresholds)) continue;
+      // 用 hasOwnProperty 而非 `in`：type 来自 frontmatter，`in` 会命中原型链上的
+      // constructor / toString，把一条类型非法的记忆误判成「过时」。
+      if (typeof type !== 'string' || !Object.hasOwn(thresholds, type)) continue;
 
       const asOf = meta.as_of;
       // as_of 缺失或非法是 tidy 的职责（as-of-missing / as-of-invalid），stale 不重复报告。
