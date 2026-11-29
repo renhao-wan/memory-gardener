@@ -3,8 +3,12 @@ import { join } from 'node:path';
 import {
   parseFrontmatter,
   parseIndexLine,
+  formatIndexLine,
+  truncateIndexLine,
+  unquoteValue,
   charLength,
   INDEX_LINE_MAX,
+  PLACEHOLDER_DESCRIPTION,
   TYPES,
   TYPE_REQUIRES_AS_OF,
   isValidDate,
@@ -37,6 +41,34 @@ function stripCode(text) {
   return text
     .replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[ \t]*$/gm, '')
     .replace(/`[^`\n]*`/g, '');
+}
+
+// 在规则侧预演 fixer 的补索引动作：候选行能否被 parseIndexLine 原样解回。
+// 返回 null 表示可修，否则返回不可修原因。fixer 的标题固定取文件名、描述取
+// frontmatter.description（缺失时为占位），且整行会被截到 INDEX_LINE_MAX。
+function orphanUnfixableReason(file, memoryDir, readFile) {
+  const title = file.replace(/\.md$/, '');
+  let text;
+  try {
+    text = readFile(join(memoryDir, file), 'utf8');
+  } catch {
+    // 读不到内容时 fixer 会跳过该文件，不会每轮追加脏行，仍标可修。
+    return null;
+  }
+  const { frontmatter } = parseFrontmatter(text);
+  const rawDescription =
+    typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
+  const description = rawDescription ? unquoteValue(rawDescription) : PLACEHOLDER_DESCRIPTION;
+  const line = truncateIndexLine(formatIndexLine(title, file, description));
+
+  const parsed = parseIndexLine(line);
+  if (!parsed || parsed.file !== file || charLength(line) > INDEX_LINE_MAX) {
+    const special = [...new Set(file.match(/[[\]()]/g) ?? [])];
+    return special.length > 0
+      ? `文件名含特殊字符 ${special.map((c) => `\`${c}\``).join('、')}，无法生成合法索引行`
+      : '文件名过长或含特殊字符，无法生成合法索引行';
+  }
+  return null;
 }
 
 export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
@@ -118,17 +150,15 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
 
   for (const file of files) {
     if (!indexReadFailed && !indexed.has(file)) {
-      // M-1：索引行语法是 `(文件名.md)`，文件名含 `)` 时永远解析不了；
-      // 自动补索引只会在每轮追加一条重复脏行，因此标为不可修。
-      const unindexable = file.includes(')');
+      // 补索引前先预演 fixer 的候选行并回解析：解析不回原文件名（文件名含 `)`/`]`
+      // 或超长到丢结构）时，补进去的行每轮都会被当成新孤儿，索引无限增长。
+      const reason = orphanUnfixableReason(file, memoryDir, readFile);
       findings.push({
         rule: 'index-orphan',
         level: LEVELS.WARN,
         file,
-        message: unindexable
-          ? '文件未被 MEMORY.md 收录，且文件名含 `)`，无法写入索引行'
-          : '文件未被 MEMORY.md 收录',
-        fixable: !unindexable,
+        message: reason ? `文件未被 MEMORY.md 收录，${reason}` : '文件未被 MEMORY.md 收录',
+        fixable: reason === null,
       });
     }
     checkMemoryFile(memoryDir, file, knownNames, findings, readFile);

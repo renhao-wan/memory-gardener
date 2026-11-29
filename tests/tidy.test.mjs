@@ -126,6 +126,25 @@ test('M-5 --memory-dir 后紧跟选项时退出码 2，不把选项当目录', (
   assert.ok(!r.out.includes('没有找到'), '不应静默成功');
 });
 
+test('连续跑 3 次 tidy，无法补索引的文件不再让 MEMORY.md 行数增长', (t) => {
+  const longName = 'a'.repeat(141);
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    [`${longName}.md`]: FM(longName),
+    'c](d.md': FM('c](d'),
+    'e)f.md': FM('e)f'),
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+  });
+
+  const lineCount = () => readFileSync(join(dir, 'MEMORY.md'), 'utf8').split(/\r?\n/).length;
+  runTidy(t, ['--memory-dir', dir]);
+  const afterFirst = lineCount();
+  runTidy(t, ['--memory-dir', dir]);
+  runTidy(t, ['--memory-dir', dir]);
+  assert.equal(lineCount(), afterFirst, '三次运行后行数不应增长');
+  assert.equal(readFileSync(join(dir, 'MEMORY.md'), 'utf8').match(/— 描述/g).length, 1);
+});
+
 test('I-3 tidy 单文件写失败时报告已成功的改动', (t) => {
   const dir = makeDir(t, {
     'a.md': FM('wrong-a'),

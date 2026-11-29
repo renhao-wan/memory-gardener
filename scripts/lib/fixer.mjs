@@ -8,44 +8,18 @@ import {
 import { join } from 'node:path';
 import {
   parseFrontmatter,
-  parseIndexLine,
   formatIndexLine,
-  charLength,
-  INDEX_LINE_MAX,
+  truncateIndexLine,
+  unquoteValue,
   detectEol,
+  PLACEHOLDER_DESCRIPTION,
 } from './canonical.mjs';
+
+// 仍从 fixer 导出：既有测试与外部调用按这个入口取。
+export { truncateIndexLine };
 
 const MEMORY_MD = 'MEMORY.md';
 const BOM = '﻿';
-
-// 把索引行压到 150 码点以内：保留 `- [标题](文件) — ` 结构，只截描述。
-// 标题长到前缀本身超限时退化为截标题，仍不切断代理对。
-export function truncateIndexLine(line) {
-  const trimmed = line.trim();
-  if (charLength(trimmed) <= INDEX_LINE_MAX) return trimmed;
-  const parsed = parseIndexLine(trimmed);
-  if (!parsed) return trimmed;
-
-  const prefix = `- [${parsed.title}](${parsed.file}) — `;
-  if (charLength(prefix) <= INDEX_LINE_MAX) {
-    const room = INDEX_LINE_MAX - charLength(prefix);
-    return prefix + [...parsed.description].slice(0, room).join('');
-  }
-
-  const lead = '- [';
-  const tail = `](${parsed.file}) — `;
-  const room = INDEX_LINE_MAX - charLength(lead) - charLength(tail);
-  if (room > 0) {
-    return lead + [...parsed.title].slice(0, room).join('') + tail;
-  }
-  return [...prefix].slice(0, INDEX_LINE_MAX).join('');
-}
-
-// frontmatter 值可能带引号；索引标题/描述里保留引号会与 canonical form 不符。
-function unquote(value) {
-  const m = /^(["'])(.*)\1$/.exec(value);
-  return m ? m[2] : value;
-}
 
 // 读失败（EACCES、目标是目录、竞态删除等）时返回 null，由调用方跳过。
 // 孤儿文件不可读时 rules 仍会产出可修的 index-orphan，这里必须吞掉异常，否则 tidy 崩在写盘前。
@@ -58,7 +32,7 @@ function readFileDescription(memoryDir, file) {
     const rawDescription =
       typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
     return {
-      description: rawDescription ? unquote(rawDescription) : '（待补充描述）',
+      description: rawDescription ? unquoteValue(rawDescription) : PLACEHOLDER_DESCRIPTION,
       // 标题固定用文件名：同轮还会把 frontmatter 的 name 改成文件名，
       // 若这里用旧 name，索引会写下一个永久解析不到正确名字的标题（I-1）。
       title: file.replace(/\.md$/, ''),

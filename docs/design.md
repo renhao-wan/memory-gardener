@@ -303,7 +303,7 @@ memory-gardener/
 | `name-not-kebab` | error | 否 | name 非 kebab-case（改名归 normalize） |
 | `index-line-too-long` | error | 是 | 索引行 >150 字符 |
 | `index-target-missing` | error | 是 | 索引指向的文件不存在 |
-| `index-orphan` | warn | 是 | 文件未被索引收录 |
+| `index-orphan` | warn | 视情况 | 文件未被索引收录；补出的索引行必须能被 `parseIndexLine` 解析回原文件名且不超 150 字符，否则不可自动修（文件名超长或含 `[`/`]`/`(`/`)`） |
 | `wikilink-broken` | warn | 否 | `[[target]]` 不存在 |
 | `duplicate-description` | info | 否 | 描述高度相似 |
 

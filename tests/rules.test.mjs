@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectFindings, summarize, LEVELS } from '../scripts/lib/rules.mjs';
+import { applyFixes } from '../scripts/lib/fixer.mjs';
+import { parseIndexLine } from '../scripts/lib/canonical.mjs';
 
 function makeDir(t, files) {
   const root = mkdtempSync(join(tmpdir(), 'mg-rules-'));
@@ -185,6 +187,52 @@ test('M-1 文件名含 ) 的孤儿不可自动修，避免每轮追加脏行', (
   });
   const ok = collectFindings(normal).find((x) => x.rule === 'index-orphan');
   assert.equal(ok.fixable, true);
+});
+
+test('超长文件名的孤儿不可自动修，避免每轮追加残行', (t) => {
+  const longName = 'a'.repeat(141);
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+    'a.md': validFile('a'),
+    [`${longName}.md`]: validFile(longName),
+  });
+  const findings = collectFindings(dir);
+  const f = findings.find((x) => x.rule === 'index-orphan' && x.file === `${longName}.md`);
+  assert.ok(f);
+  assert.equal(f.fixable, false);
+  assert.match(f.message, /过长|特殊字符/);
+});
+
+test('文件名含 ] 的孤儿不可自动修', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+    'a.md': validFile('a'),
+    'a](b.md': validFile('a](b'),
+  });
+  const findings = collectFindings(dir);
+  const f = findings.find((x) => x.rule === 'index-orphan' && x.file === 'a](b.md');
+  assert.ok(f);
+  assert.equal(f.fixable, false);
+  assert.match(f.message, /\]/);
+});
+
+test('普通文件名的孤儿可修，补进索引后能被解析回原文件名', (t) => {
+  const dir = makeDir(t, {
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+    'a.md': validFile('a'),
+    'orphan.md': validFile('orphan', '孤儿条目'),
+  });
+  const f = collectFindings(dir).find((x) => x.rule === 'index-orphan');
+  assert.equal(f.fixable, true);
+
+  applyFixes(dir, [f]);
+  const line = readFileSync(join(dir, 'MEMORY.md'), 'utf8')
+    .split(/\r?\n/)
+    .find((l) => l.includes('orphan.md'));
+  const parsed = parseIndexLine(line);
+  assert.ok(parsed);
+  assert.equal(parsed.file, 'orphan.md');
+  assert.equal(parsed.title, 'orphan');
 });
 
 test('name 与文件名不一致报 error', (t) => {

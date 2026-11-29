@@ -1,5 +1,6 @@
 export const TYPES = ['user', 'feedback', 'project', 'reference'];
 export const INDEX_LINE_MAX = 150;
+export const PLACEHOLDER_DESCRIPTION = '（待补充描述）';
 export const AS_OF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const TYPE_REQUIRES_AS_OF = new Set(['project']);
 
@@ -94,6 +95,35 @@ export function parseIndexLine(line) {
 
 export function formatIndexLine(title, file, description) {
   return `- [${title}](${file}) — ${description ?? ''}`;
+}
+
+// 把索引行压到 150 码点以内：保留 `- [标题](文件) — ` 结构，只截描述。
+// 标题长到前缀本身超限时退化为截标题，仍不切断代理对。
+export function truncateIndexLine(line) {
+  const trimmed = line.trim();
+  if (charLength(trimmed) <= INDEX_LINE_MAX) return trimmed;
+  const parsed = parseIndexLine(trimmed);
+  if (!parsed) return trimmed;
+
+  const prefix = `- [${parsed.title}](${parsed.file}) — `;
+  if (charLength(prefix) <= INDEX_LINE_MAX) {
+    const room = INDEX_LINE_MAX - charLength(prefix);
+    return prefix + [...parsed.description].slice(0, room).join('');
+  }
+
+  const lead = '- [';
+  const tail = `](${parsed.file}) — `;
+  const room = INDEX_LINE_MAX - charLength(lead) - charLength(tail);
+  if (room > 0) {
+    return lead + [...parsed.title].slice(0, room).join('') + tail;
+  }
+  return [...prefix].slice(0, INDEX_LINE_MAX).join('');
+}
+
+// frontmatter 值可能带引号；索引标题/描述里保留引号会与 canonical form 不符。
+export function unquoteValue(value) {
+  const m = /^(["'])(.*)\1$/.exec(value);
+  return m ? m[2] : value;
 }
 
 export function isValidDate(str) {
