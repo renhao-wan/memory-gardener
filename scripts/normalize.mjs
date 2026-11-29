@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+import { statSync } from 'node:fs';
+import { planNormalize, applyNormalizePlan } from './lib/normalize-plan.mjs';
+import { resolveScope } from './lib/store.mjs';
+
+const args = process.argv.slice(2);
+const flag = (name) => args.includes(name);
+const opt = (name) => {
+  const i = args.indexOf(name);
+  return i === -1 ? undefined : args[i + 1];
+};
+
+const USAGE =
+  '用法：normalize [--scope project|user|all | all] [--memory-dir <目录>] [--apply] [--json]';
+
+// 与 tidy 一致：--memory-dir 缺值或误吞下一个选项时报错退出，不静默成功。
+function readMemoryDir() {
+  const i = args.indexOf('--memory-dir');
+  if (i === -1) return undefined;
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith('--')) {
+    process.stderr.write(`normalize: --memory-dir 需要一个目录参数\n${USAGE}\n`);
+    process.exit(2);
+  }
+  return value;
+}
+
+const scope = opt('--scope') ?? (flag('all') ? 'all' : 'project');
+const apply = flag('--apply');
+const asJson = flag('--json');
+const memoryDir = readMemoryDir();
+
+function isDirectory(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// design.md 第 10 节：memory 目录不存在时静默跳过。
+const { dirs } = resolveScope({ scope, memoryDir });
+const targets = dirs.filter(isDirectory);
+
+const output = [];
+
+for (const dir of targets) {
+  const plan = planNormalize(dir);
+  // 默认只出计划；只有 --apply 才落盘。改名会造成断链，值得多一道确认（design 第 9 节）。
+  let changes = [];
+  let error = null;
+  if (apply) {
+    try {
+      ({ changes } = applyNormalizePlan(dir, plan));
+    } catch (err) {
+      changes = err?.changes ?? [];
+      error = err?.message ?? String(err);
+    }
+  }
+  output.push({ dir, plan, changes, ...(error ? { error } : {}) });
+}
+
+const pending = (plan) =>
+  plan.renames.length + plan.frontmatterFixes.filter((f) => f.needsRewrite).length;
+
+if (asJson) {
+  console.log(
+    JSON.stringify(
+      {
+        applied: apply,
+        ok: output.every((o) => !o.error && pending(o.plan) === 0 && o.plan.unresolved.length === 0),
+        output,
+      },
+      null,
+      2,
+    ),
+  );
+} else if (targets.length === 0) {
+  console.log('没有找到需要迁移的 memory 目录');
+} else {
+  const lines = [];
+  for (const { dir, plan, changes, error } of output) {
+    lines.push(`memory-gardener normalize  ${dir}`);
+    if (error) lines.push(`  写入失败，已中止：${error}`);
+
+    const rewrites = plan.frontmatterFixes.filter((f) => f.needsRewrite);
+    if (plan.renames.length === 0 && rewrites.length === 0) {
+      lines.push('  无需迁移');
+    } else {
+      for (const r of plan.renames) lines.push(`  改名  ${r.from} → ${r.to}`);
+      if (rewrites.length > 0) lines.push(`  统一 frontmatter  ${rewrites.length} 个文件`);
+    }
+    if (plan.unresolved.length > 0) {
+      lines.push('  需人工确认：');
+      for (const u of plan.unresolved) lines.push(`    ${u.file} — ${u.reason}`);
+    }
+    if (apply) {
+      lines.push(`  已执行 ${changes.length} 处改动`);
+      for (const c of changes) {
+        lines.push(`    ${c.rule}  ${c.file}${c.after ? ` → ${c.after}` : ''}`);
+      }
+    } else if (pending(plan) > 0) {
+      lines.push('  这是计划，加 --apply 执行');
+    }
+    lines.push('');
+  }
+  console.log(lines.join('\n').replace(/\n+$/, ''));
+}
+
+const failed = output.some((o) => o.error);
+process.exit(failed ? 1 : 0);
