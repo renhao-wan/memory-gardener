@@ -1,0 +1,64 @@
+export const TYPES = ['user', 'feedback', 'project', 'reference'];
+export const INDEX_LINE_MAX = 150;
+export const AS_OF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+export const TYPE_REQUIRES_AS_OF = new Set(['project']);
+
+const INDEX_LINE_RE = /^-\s+\[(.+?)\]\(([^)]+\.md)\)\s+—\s+(.*)$/;
+
+export function parseFrontmatter(text) {
+  const errors = [];
+  if (!text.startsWith('---')) {
+    return { frontmatter: {}, body: text, errors };
+  }
+  const end = text.indexOf('\n---', 3);
+  if (end === -1) {
+    errors.push('frontmatter 未闭合');
+    return { frontmatter: {}, body: text, errors };
+  }
+  const rawFm = text.slice(4, end);
+  const body = text.slice(end + 4).replace(/^\r?\n/, '');
+  const frontmatter = parseSimpleYaml(rawFm);
+  return { frontmatter, body, errors };
+}
+
+function parseSimpleYaml(raw) {
+  const result = {};
+  let currentKey = null;
+  for (const rawLine of raw.split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    const indented = /^\s+/.test(rawLine);
+    const line = rawLine.trim();
+    const idx = line.indexOf(':');
+    if (idx === -1) continue;
+    const key = line.slice(0, idx).trim();
+    const value = line.slice(idx + 1).trim();
+    if (indented && currentKey) {
+      if (typeof result[currentKey] !== 'object' || result[currentKey] === null) {
+        result[currentKey] = {};
+      }
+      result[currentKey][key] = value;
+    } else {
+      currentKey = key;
+      result[key] = value === '' ? {} : value;
+    }
+  }
+  return result;
+}
+
+export function parseIndexLine(line) {
+  const m = INDEX_LINE_RE.exec(line.trim());
+  if (!m) return null;
+  return { title: m[1], file: m[2], description: m[3] };
+}
+
+export function formatIndexLine(title, file, description) {
+  return `- [${title}](${file}) — ${description}`;
+}
+
+export function charLength(text) {
+  return [...text].length;
+}
+
+export function detectEol(text) {
+  return text.includes('\r\n') ? '\r\n' : '\n';
+}

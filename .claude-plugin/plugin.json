@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "memory-gardener",
+  "description": "Keep Claude Code auto memory consistent: automatic guard on write, plus tidy, normalize, recall, capture, promote and stale commands.",
+  "version": "0.1.0",
+  "author": {
+    "name": "renhao-wan"
+  },
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "auto-memory",
+    "MEMORY.md",
+    "format",
+    "claude-code",
+    "skills"
+  ]
+}
