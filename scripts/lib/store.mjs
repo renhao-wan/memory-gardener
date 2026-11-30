@@ -84,6 +84,6 @@ export function resolveScope({
     return { dirs: hasMemoryContent(personal) ? [personal] : [], kind: 'user' };
   }
   const dir = projectMemoryDir(cwd, root);
-  // design.md 第 10 节：memory 目录不存在时静默跳过（新项目常见）。
+  // memory 目录不存在时静默跳过（新项目常见）。
   return { dirs: hasMemoryContent(dir) ? [dir] : [], kind: 'project' };
 }

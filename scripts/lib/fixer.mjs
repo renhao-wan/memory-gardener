@@ -171,7 +171,7 @@ function planMemoryWrite(memoryDir, { createMemoryMd, lineFixes, orphans }) {
 export function applyFixes(memoryDir, findings) {
   const all = findings ?? [];
   const fixes = all.filter((f) => f.fixable);
-  // design.md 第 10 节：MEMORY.md 缺失时 tidy 负责创建，即使目录里还没有可收录的文件。
+  // MEMORY.md 缺失时 tidy 负责创建，即使目录里还没有可收录的文件。
   const createMemoryMd =
     !existsSync(join(memoryDir, MEMORY_MD)) &&
     all.some((f) => f.rule === 'memory-md-missing');

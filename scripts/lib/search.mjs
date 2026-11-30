@@ -101,7 +101,7 @@ export function searchMemoryDirs(dirs, keyword) {
         .filter((f) => f.toLowerCase().endsWith('.md') && !isIndexFile(f))
         .sort();
     } catch {
-      // design.md 第 10 节：目录不存在或不可读时静默跳过。
+      // 目录不存在或不可读时静默跳过。
       continue;
     }
 

@@ -85,7 +85,7 @@ function orphanUnfixableReason(file, memoryDir, readFile) {
 
 export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
   const findings = [];
-  // design.md 第 10 节：memory 目录不存在时静默跳过（新项目常见），不报 MEMORY.md 缺失。
+  // memory 目录不存在时静默跳过（新项目常见），不报 MEMORY.md 缺失。
   if (!isDirectory(memoryDir)) return findings;
 
   const memoryMdPath = join(memoryDir, MEMORY_MD);
@@ -97,7 +97,7 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
       level: LEVELS.ERROR,
       file: MEMORY_MD,
       message: '记忆目录缺少 MEMORY.md 索引',
-      // tidy 会创建一个空索引（design.md 第 10 节）；guard 不处理，但它看的是 level 不是 fixable。
+      // tidy 会创建一个空索引；guard 不处理，但它看的是 level 不是 fixable。
       fixable: true,
     });
   }

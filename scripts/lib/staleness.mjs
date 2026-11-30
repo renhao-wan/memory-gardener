@@ -5,7 +5,7 @@ import { parseFrontmatter, isValidDate } from './canonical.mjs';
 const MEMORY_MD = 'MEMORY.md';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// design.md 5.7：project 工作状态阈值 90 天，reference 外部指针阈值 180 天。
+// project 工作状态阈值 90 天，reference 外部指针阈值 180 天。
 // user / feedback 不在阈值表内——偏好和指导不因时间失效，不检查。
 export const DEFAULT_THRESHOLDS = { project: 90, reference: 180 };
 
@@ -21,7 +21,7 @@ function readText(path) {
   try {
     return readFileSync(path, 'utf8');
   } catch {
-    // design.md 第 10 节：单个文件读取失败时跳过该文件，其余结果不受影响。
+    // 单个文件读取失败时跳过该文件，其余结果不受影响。
     return null;
   }
 }

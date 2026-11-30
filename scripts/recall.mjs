@@ -6,7 +6,7 @@ import { resolveScope, personalMemoryDir, hasMemoryContent } from './lib/store.m
 const USAGE =
   '用法：recall <关键词> [--all | --scope project|user|all] [--memory-dir <目录>] [--]';
 
-// design.md 5.4：默认范围是「当前项目 + personal store」。
+// 默认范围是「当前项目 + personal store」。
 // resolveScope 的 project 只返回项目目录，这里把 personal 显式并进来；
 // personal 无内容时不加入，避免多查一个空目录。显式 --memory-dir 仍只查指定目录。
 function resolveRecallDirs({ scope, memoryDir }) {

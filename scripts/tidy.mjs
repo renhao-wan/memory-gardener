@@ -50,7 +50,7 @@ function isDirectory(path) {
 }
 
 // resolveScope 对显式 --memory-dir 不做存在性检查，这里统一兜住：
-// design.md 第 10 节要求 memory 目录不存在时静默跳过。
+// memory 目录不存在时静默跳过。
 const { dirs } = resolveScope({ scope, memoryDir });
 const targets = dirs.filter(isDirectory);
 
@@ -71,7 +71,7 @@ for (const dir of targets) {
   try {
     ({ changes } = applyFixes(dir, findings));
   } catch (err) {
-    // design.md 第 10 节：备份失败即中止该目录，不写主文件。
+    // 备份失败即中止该目录，不写主文件。
     changes = err?.changes ?? [];
     failure = err?.message ?? String(err);
   }

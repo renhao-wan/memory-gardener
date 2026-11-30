@@ -47,7 +47,7 @@ function isDirectory(path) {
   }
 }
 
-// design.md 第 10 节：memory 目录不存在时静默跳过。
+// memory 目录不存在时静默跳过。
 const { dirs } = resolveScope({ scope, memoryDir });
 const targets = dirs.filter(isDirectory);
 
@@ -55,7 +55,7 @@ const output = [];
 
 for (const dir of targets) {
   const plan = planNormalize(dir);
-  // 默认只出计划；只有 --apply 才落盘。改名会造成断链，值得多一道确认（design 第 9 节）。
+  // 默认只出计划；只有 --apply 才落盘。改名会造成断链，值得多一道确认。
   let changes = [];
   let error = null;
   let afterPlan = null;

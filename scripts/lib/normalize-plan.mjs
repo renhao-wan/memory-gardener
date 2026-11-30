@@ -409,7 +409,7 @@ export function planNormalize(memoryDir) {
       renames.push({ from: file, to: targetFile });
     }
 
-    // as_of 只对 project/reference 有意义（design 第 3 节：user/feedback 不需要）。
+    // as_of 只对 project/reference 有意义；user/feedback 的偏好和指导不因时间失效。
     // 已有合法 as_of 优先保留，其次正文日期，再次 modified。
     // parseFrontmatter 已剥过一次引号（见 canonical.mjs parseSimpleYaml）；
     // 这里再调 unquoteValue 会把 `'"x"'` 的内层引号也吃掉，写回时丢内容。

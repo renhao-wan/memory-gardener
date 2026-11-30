@@ -10,7 +10,7 @@ const MAX_EMITS = 2;
 const MEMORY_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'memory_write']);
 
 // 非目标文件不读内容。collectFindings 会遍历目录并对每个 .md 做检查，
-// guard 只需要被写入的文件和 MEMORY.md（design 第 5.1 节「性能」），
+// guard 只需要被写入的文件和 MEMORY.md 的真实内容，
 // 其余文件给一段最小合规文档，既省读盘也不会产生错误级 findings。
 const STUB_DOC = '---\nname: stub\ndescription: stub\nmetadata:\n  type: feedback\n---\n';
 
@@ -168,7 +168,7 @@ export function guardMain(hookInput, state = new Map(), { projectsRoot } = {}) {
   try {
     findings = collectFindings(memoryDir, { readFile: targetedReadFile(targetBase) });
   } catch {
-    // 读取/解析异常时静默退出，不影响会话（design 第 10 节）。
+    // 读取/解析异常时静默退出，不影响会话（hook 不能阻断用户工作）。
     return { context: null };
   }
 
@@ -176,7 +176,7 @@ export function guardMain(hookInput, state = new Map(), { projectsRoot } = {}) {
   // 这样写一个合规的 b.md 不会连带报出 MEMORY.md 里与本此写入无关的存量问题。
   // 文件名比较大小写不敏感（Windows 下 A.md 与 a.md 是同一文件）。
   const relevant = findings.filter((f) => {
-    // design 第 10 节：MEMORY.md 缺失由 tidy 创建，guard 不处理。
+    // MEMORY.md 缺失时由 tidy 创建，guard 不处理。
     if (f.rule === 'memory-md-missing') return false;
     return sameName(f.file, targetBase);
   });

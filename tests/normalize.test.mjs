@@ -180,7 +180,7 @@ test('description 缺失时用占位描述', (t) => {
   assert.equal(plan.frontmatterFixes[0].description, '（待补充描述）');
 });
 
-test('user/feedback 不推断 as_of（design 第 3 节）', (t) => {
+test('user/feedback 不推断 as_of', (t) => {
   const dir = makeDir(t, {
     'feedback-style.md':
       '---\nname: feedback-style\ndescription: x\nmetadata:\n  type: feedback\n  modified: 2026-05-06T01:02:03.000Z\n---\n\n2026-03-04 写的正文',

@@ -1,55 +1,71 @@
 # memory-gardener
 
-让 Claude Code 的 auto memory 始终保持规范，并且**不需要你记得去整理它**。
+让 Claude Code 的 auto memory 保持整洁，而你不用记得去整理它。
 
-Claude Code 的 auto memory 是 `~/.claude/projects/<编码路径>/memory/` 下的一个 `MEMORY.md` 索引加若干记忆文件。用久了容易出现：frontmatter 写法不统一、索引行超长、文件名迁移后索引断链、项目状态类记忆过时却没人复核。这个插件不替换原生存储，只在它之上做格式治理。
+## 它解决什么问题
 
-## 自动：装好即生效
+Claude Code 会把记住的东西写进 `~/.claude/projects/<项目路径>/memory/`：一个 `MEMORY.md` 索引，加若干条记忆文件。用得久了会这样：
 
-Claude 写 memory 时，`PostToolUse` hook 会检查格式，发现问题通过 `additionalContext` 直接回传给 Claude，由它当场补正，你不需要做任何事。
+- 每条记忆的写法都不一样，字段有的有有的没有；
+- `MEMORY.md` 里的索引行越来越长，一眼看不完；
+- 文件改过名，索引里的链接就断了；
+- 三个月前记的「项目进展」早就过时了，没人提醒你。
 
-检查项：frontmatter 完整性（`name` / `description` / `metadata.type`）、`type` 是否四选一、project 类是否有合法的 `as_of`、`name` 是否等于文件名且为 kebab-case、索引行是否超 150 字符、索引断链与孤儿、`[[wikilink]]` 目标是否存在。
-
-同一会话内同一文件的同一问题提示 2 次后自动静默，避免反复刷屏。
-
-## 手动
-
-| 命令 | 做什么 |
-|---|---|
-| `/memory-gardener:tidy` | 直接修复机械问题并报告改动，无预览 |
-| `/memory-gardener:normalize` | 把存量迁移到统一格式（默认只出计划，加 apply 执行） |
-| `/memory-gardener:recall <关键词>` | 跨 memory 目录检索（默认当前项目 + personal store） |
-| `/memory-gardener:capture <内容>` | 按规范录入一条记忆（类型/文件名由 Claude 判断，你不做选择题） |
-| `/memory-gardener:promote` | 找出跨项目重复的 feedback，提议提升为全局 |
-| `/memory-gardener:stale` | 找出可能过时的 project / reference 记忆 |
-
-命令后面可以接自然语言参数，skill 会翻译成脚本参数，例如「所有项目」→ `--scope all`。
-
-## 格式约定
-
-见 [`references/canonical-form.md`](references/canonical-form.md)。四种类型 `user` / `feedback` / `project` / `reference`，project 类必须有 `as_of`，索引行整行 ≤150 字符。
-
-## 数据安全
-
-- `tidy` 改前给 `MEMORY.md` 留 `.bak-<时间戳>` 备份，只修可机械修复的问题，不删文件、不合并、不判断过时。
-- `normalize` 默认 dry-run，`--apply` 才动磁盘；每个被改文件都留 `.bak-<时间戳>`；改名与索引/链接同步在一次操作里完成。
-- `promote` 只提议。**删除任何原文件都需要单独确认。**
-- `stale` 只报告，不修改。
-
-## 已知限制
-
-- `memory_write` 工具路径下 guard 不生效。该工具的 `path` 是 store 内相对路径，hook stdin 不含 store 根目录，无法可靠转成绝对路径与 memory 目录比对。宁可不提示，也不猜一个可能错的路径。用 `Write` / `Edit` 写文件时 guard 正常工作。
-- memory 目录约定为**扁平结构**，子目录里的文件不参与检查。
-- `stale` 只能看到带合法 `as_of` 的记忆；存量记忆缺 `as_of` 时先跑 `normalize --apply` 补齐。
-
-## 开发
-
-```bash
-npm test          # 等价于 node --test tests/
-```
-
-零外部依赖，Node.js ≥ 20。真实 memory 数据只读：测试全部在临时目录里生成 fixture，不对真实数据执行写操作。
+这个插件不替换 Claude Code 原来的记忆机制，只在它上面做整理。
 
 ## 安装
 
-插件目录即插件本体。本地安装或在 marketplace 里引用这个目录即可；`hooks/hooks.json` 会在安装后自动注册 guard。
+把插件目录加进你的 Claude Code 配置即可（本地目录安装，或作为 marketplace 引用本仓库）。装好后 `hooks/hooks.json` 会自动生效，不需要额外步骤。
+
+要求：Node.js 20 或更高版本，无其他依赖。
+
+## 自动：装好就管用
+
+Claude 每次写记忆，插件都会当场检查一遍格式。有问题直接告诉 Claude，让它自己补正——你什么都不用做。
+
+检查的内容：
+
+- 记忆文件必须有 `name`、`description`、`metadata.type` 三个字段；
+- `type` 只能是 `user` / `feedback` / `project` / `reference` 之一；
+- `project` 类的记忆必须写 `as_of`（即这条事实是哪天成立的）；
+- `name` 要和文件名一致，且用连字符命名（如 `feedback-git-prefer-merge`）；
+- `MEMORY.md` 的索引行不超过 150 字；
+- 索引里的链接要指向真实存在的文件，反过来每个文件也要出现在索引里；
+- 正文里 `[[链接]]` 指向的文件要存在。
+
+同一个问题提示两次后就不再重复打扰你。
+
+## 手动：六个命令
+
+直接在对话框里说人话也行，比如「整理一下记忆」「哪些记忆过时了」。
+
+| 命令 | 做什么 |
+|---|---|
+| `/memory-gardener:tidy` | 检查并直接修掉能机械修复的问题，把改了什么告诉你 |
+| `/memory-gardener:normalize` | 把旧的记忆文件迁移成统一格式；默认只给方案，你同意后才动手 |
+| `/memory-gardener:recall <关键词>` | 在所有项目的记忆里搜 |
+| `/memory-gardener:capture <内容>` | 按规范记下一条新记忆，类型和文件名由 Claude 判断 |
+| `/memory-gardener:promote` | 找出在好几个项目里重复出现的偏好，建议合成一条全局的 |
+| `/memory-gardener:stale` | 列出可能已经过时的记忆，供你复核 |
+
+命令后面可以接自然语言，例如「所有项目」会被翻译成跨项目范围。
+
+## 数据安全
+
+你的记忆数据很贵重，所以这个插件在所有环节都偏保守：
+
+- 改 `MEMORY.md` 之前先留一份 `.bak-<时间戳>` 备份；
+- `normalize` 默认只看不改，加 `--apply` 才真正动手，而且每个被改的文件都单独备份；
+- 改名时，索引链接和正文里的 `[[链接]]` 会一次性同步改好，不会留下断链；
+- 任何时候都不会删你的记忆，也不会自动合并两条记忆——这些判断只交给你；
+- `stale` 只列出来，不改不删。
+
+## 已知限制
+
+- Claude 用内部的 `memory_write` 工具写记忆时，自动检查不会生效（这个工具给的路径信息不足以定位到文件）。用普通写文件的方式写入时检查正常。
+- 记忆目录按单层结构处理，子目录里的文件不检查。
+- `stale` 只能判断写了 `as_of` 的记忆。如果很多旧记忆没写，先跑一次 `normalize --apply` 补上。
+
+## 格式说明
+
+完整的格式约定见 [`references/canonical-form.md`](references/canonical-form.md)。
