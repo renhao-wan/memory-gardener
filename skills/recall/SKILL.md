@@ -1,7 +1,7 @@
 ---
 name: recall
 description: 跨 memory 目录检索旧记忆。当用户说「找一下之前的记忆」「哪个项目记过 X」「回忆一下 X」「以前是不是记过」，或调用 /memory-gardener:recall 时使用。
-argument-hint: <关键词> [--all]
+argument-hint: "<关键词> [--all]"
 ---
 
 # 检索记忆

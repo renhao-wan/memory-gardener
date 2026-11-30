@@ -15,9 +15,38 @@ Claude Code 会把记住的东西写进 `~/.claude/projects/<项目路径>/memor
 
 ## 安装
 
-把插件目录加进你的 Claude Code 配置即可（本地目录安装，或作为 marketplace 引用本仓库）。装好后 `hooks/hooks.json` 会自动生效，不需要额外步骤。
-
 要求：Node.js 20 或更高版本，无其他依赖。
+
+### 从 GitHub 安装（推荐）
+
+在 Claude Code 里依次执行：
+
+```
+/plugin marketplace add renhao-wan/memory-gardener
+/plugin install memory-gardener@memory-gardener-marketplace
+```
+
+安装后重启会话，或运行 `/reload-plugins`，hook 与命令才会生效。
+
+### 本地目录试用
+
+如果已经 clone 了仓库，或者正在修改插件本身：
+
+```bash
+claude --plugin-dir "/path/to/memory-gardener"
+```
+
+这种方式不需要 marketplace，但每次启动都要带 `--plugin-dir`。
+
+### 确认装好了
+
+新开会话，输入：
+
+```
+/memory-gardener:help
+```
+
+能看到七条命令的说明，就说明安装成功。
 
 ## 自动：装好就管用
 

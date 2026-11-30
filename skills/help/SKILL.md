@@ -1,7 +1,7 @@
 ---
 name: help
 description: 显示 memory-gardener 能做什么、有哪些命令、该怎么选。当用户问「这个插件怎么用」「memory-gardener 有哪些命令」「它都能干什么」「我该先跑哪个」，或调用 /memory-gardener:help 时使用。只读，不检查也不修改记忆。
-argument-hint: [命令名]
+argument-hint: "[命令名]"
 allowed-tools: Read
 ---
 
