@@ -142,6 +142,15 @@ test('所有 CLI 的 --memory-dir 缺值退出码为 2', () => {
   assert.equal(rr.code, 2, 'recall 的 --memory-dir 缺值应退出 2');
 });
 
+test('所有 CLI 的 --scope 非法取值退出码为 2，不静默降级', () => {
+  for (const script of ['tidy.mjs', 'normalize.mjs', 'stale.mjs', 'promote.mjs']) {
+    const r = run(script, ['--scope', 'bogus']);
+    assert.equal(r.code, 2, `${script} 的非法 --scope 应退出 2，实际输出：${r.out}`);
+  }
+  const rr = run('recall.mjs', ['kw', '--scope', 'bogus']);
+  assert.equal(rr.code, 2, 'recall 的非法 --scope 应退出 2');
+});
+
 test('memory 目录不存在时各命令静默成功', () => {
   const missing = join(tmpdir(), 'mg-absent-definitely-not-here');
   assert.equal(run('tidy.mjs', ['--memory-dir', missing]).code, 0);
