@@ -325,14 +325,14 @@ guard 只处理 error 级。tidy 处理 error + 可自动修的 warn。
 
 ```
 guard.mjs      # 从 stdin 读 hook JSON，无参数
-tidy.mjs       [--scope project|all] [--json]
-normalize.mjs  [--scope project|all] [--apply] [--json]
-recall.mjs     <keyword> [--scope project|all]
-stale.mjs      [--scope project|all] [--days N] [--json]
-promote.mjs    [--scope all] [--threshold N] [--json]
+tidy.mjs       [--scope project|user|all] [--json]
+normalize.mjs  [--scope project|user|all] [--apply] [--json]
+recall.mjs     <keyword> [--scope project|user|all]
+stale.mjs      [--scope project|user|all] [--days N] [--json]
+promote.mjs    [--scope project|user|all] [--threshold N] [--json]
 ```
 
-`--scope` 默认 `project`。`--memory-dir <path>` 对所有脚本可用，用于测试和指定任意目录。
+`--scope` 默认 `project`（`promote` 默认 `all`）。传入非法取值时脚本报用法错误并退出 2，不静默降级。`--memory-dir <path>` 对所有脚本可用，用于测试和指定任意目录。
 
 **tidy 与 normalize 的写入策略不同**：tidy 默认直接写（只动索引行和 frontmatter，改动可逆且局部）；normalize 默认只输出计划，必须显式传 `--apply` 才执行（涉及文件改名，失败会造成断链，值得多一道确认）。这是两者唯一的策略差异。
 

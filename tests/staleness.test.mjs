@@ -241,6 +241,12 @@ test('CLI：--memory-dir 缺值时报用法错误', () => {
   assert.match(r.stderr, /--memory-dir/);
 });
 
+test('CLI：--scope 取值非法时报错退出，不静默降级成 project', () => {
+  const r = runStale(['--scope', 'bogus']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--scope/);
+});
+
 test('type 是原型链键（constructor/toString/__proto__）时不误判为过时', (t) => {
   // type 来自 frontmatter，可能是任意字符串；用 `in` 会命中原型链上的键。
   const dir = setup(t, [

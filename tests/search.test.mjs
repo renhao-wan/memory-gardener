@@ -259,3 +259,11 @@ test('recall CLI：--memory-dir 缺值时报错退出', () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--memory-dir/);
 });
+
+test('recall CLI：--scope 取值非法时报错退出，不静默降级成 project', (t) => {
+  // 回归：`--scope bogus` 曾静默落 project，「所有项目」的请求看起来生效实际没查。
+  const dir = setup(t);
+  const r = runRecall(['JDK', '--scope', 'bogus', '--memory-dir', dir]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--scope/);
+});

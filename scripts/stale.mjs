@@ -21,6 +21,11 @@ const flag = (name) => args.includes(name);
 
 // `/memory-gardener:stale all` 由 skill 翻译成裸 `all` 或 `--scope all`，两种都认。
 const scope = readValue('--scope') ?? (flag('all') ? 'all' : 'project');
+const SCOPES = new Set(['project', 'user', 'all']);
+if (!SCOPES.has(scope)) {
+  process.stderr.write(`stale: --scope 需要 project、user 或 all，收到「${scope}」\n${USAGE}\n`);
+  process.exit(2);
+}
 const asJson = flag('--json');
 const memoryDir = readValue('--memory-dir');
 const daysOverride = readValue('--days');

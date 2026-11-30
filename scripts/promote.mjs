@@ -21,9 +21,14 @@ const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 
 // 与 stale 一致：`/memory-gardener:promote all` 由 skill 翻译成裸 `all` 或 `--scope all`，两种都认。
-// promote 的意义就是跨项目发现，默认 all。
+// promote 的意义就是跨项目发现，默认 all；但显式传了非法值不能悄悄当成 all。
 const scopeArg = readValue('--scope');
-const scope = scopeArg ?? (flag('all') ? 'all' : 'all');
+const scope = scopeArg ?? 'all';
+const SCOPES = new Set(['project', 'user', 'all']);
+if (!SCOPES.has(scope)) {
+  process.stderr.write(`promote: --scope 需要 project、user 或 all，收到「${scope}」\n${USAGE}\n`);
+  process.exit(2);
+}
 const asJson = flag('--json');
 const memoryDir = readValue('--memory-dir');
 const thresholdArg = readValue('--threshold');

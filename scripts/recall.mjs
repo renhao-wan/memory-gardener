@@ -74,6 +74,13 @@ if (typeof keyword !== 'string' || keyword === '') {
 }
 
 const scope = parsed.flags.has('--all') ? 'all' : (parsed.values.get('--scope') ?? 'project');
+// 与 tidy / normalize / stale 一致：非法 scope 静默降级成 project 会让「所有项目」
+// 之类的请求看起来生效、实际只查了当前项目，必须报错。
+const SCOPES = new Set(['project', 'user', 'all']);
+if (!SCOPES.has(scope)) {
+  process.stderr.write(`recall: --scope 需要 project、user 或 all，收到「${scope}」\n${USAGE}\n`);
+  process.exit(2);
+}
 const memoryDir = parsed.values.get('--memory-dir');
 const dirs = resolveRecallDirs({ scope, memoryDir });
 

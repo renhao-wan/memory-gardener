@@ -228,6 +228,13 @@ test('promote --threshold 参数错误时退出码 2', (t) => {
   assert.match(res.stderr, /threshold/);
 });
 
+test('promote --scope 取值非法时报错退出，不静默当成 all', (t) => {
+  // 回归：promote 默认 all，曾把任意非法 scope 值也悄悄当成 all。
+  const res = spawnSync(process.execPath, [PROMOTE, '--scope', 'bogus'], { encoding: 'utf8' });
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /--scope/);
+});
+
 test('组内不算传递闭包：只与锚点相似但彼此不像的两条不能进同一组', (t) => {
   // 真实数据里出现过：A~B≈0.5、A~C≈0.8，但 B~C≈0.43。
   // 组语义是「同一条指导」，B 与 C 明显不是，不应被合并。
