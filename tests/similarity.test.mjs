@@ -227,3 +227,26 @@ test('promote --threshold 参数错误时退出码 2', (t) => {
   assert.equal(res.status, 2);
   assert.match(res.stderr, /threshold/);
 });
+
+test('组内不算传递闭包：只与锚点相似但彼此不像的两条不能进同一组', (t) => {
+  // 真实数据里出现过：A~B≈0.5、A~C≈0.8，但 B~C≈0.43。
+  // 组语义是「同一条指导」，B 与 C 明显不是，不应被合并。
+  // 注意 description 必须各不相同，否则 compareItems 会因 description 相同而全判 1.0。
+  const a = makeMemoryDir(t, 'chain-a', {
+    'feedback-explanation-style.md': FM('feedback-explanation-style', '解释业务和代码时从使用者视角、用类比'),
+  });
+  const b = makeMemoryDir(t, 'chain-b', {
+    'feedback-complete-implementation.md': FM('feedback-complete-implementation', '功能要做完整实现，不要留半成品'),
+  });
+  const c = makeMemoryDir(t, 'chain-c', {
+    'feedback_business_explanation_style.md': FM('feedback_business_explanation_style', '解释业务概念时用业务类比和影响范围'),
+  });
+  const { groups } = findPromotionCandidates([a, b, c], { threshold: 0.45 });
+  for (const g of groups) {
+    const names = g.items.map((i) => i.name);
+    if (names.includes('feedback-complete-implementation') && names.includes('feedback_business_explanation_style')) {
+      // 若同组，必须保证组内两两相似（这里 B~C≈0.43 < 0.45，不应同组）
+      assert.fail(`B 与 C 不应同组：${names.join(' ~ ')}`);
+    }
+  }
+});

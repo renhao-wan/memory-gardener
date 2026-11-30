@@ -124,12 +124,23 @@ export function findPromotionCandidates(dirs, { threshold = DEFAULT_THRESHOLD } 
       if (used.has(j)) continue;
       // 同项目内的重复不是 promote 的目标。
       if (items[j].dir === items[i].dir) continue;
-      const { score, matchedBy } = compareItems(items[i], items[j]);
-      if (score >= cutoff) {
-        group.push(items[j]);
-        used.add(j);
-        if (score > best.score) best = { score, matchedBy };
+      // 新成员必须与组内**所有**现有成员都过阈值，而不只是与锚点 items[i]。
+      // 只比锚点会让「A~B=0.5、A~C=0.8、B~C=0.43」这种链式关系把 B、C 塞进同一组，
+      // 而组语义是「同一条指导」，B 与 C 明显不是。贪心团保证组内两两相似。
+      let worst = { score: Infinity, matchedBy: 'description' };
+      let allPass = true;
+      for (const member of group) {
+        const cmp = compareItems(member, items[j]);
+        if (cmp.score < cutoff) {
+          allPass = false;
+          break;
+        }
+        if (cmp.score < worst.score) worst = cmp;
       }
+      if (!allPass) continue;
+      group.push(items[j]);
+      used.add(j);
+      if (worst.score > best.score) best = worst;
     }
     if (group.length > 1) {
       used.add(i);

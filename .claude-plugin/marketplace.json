@@ -1,0 +1,19 @@
+{
+  "name": "memory-gardener-marketplace",
+  "owner": {
+    "name": "renhao-wan"
+  },
+  "metadata": {
+    "description": "Local marketplace for the memory-gardener plugin",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "memory-gardener",
+      "description": "Keep Claude Code auto memory consistent: automatic guard on write, plus tidy, normalize, recall, capture, promote and stale commands.",
+      "version": "0.1.0",
+      "source": "./",
+      "strict": false
+    }
+  ]
+}
