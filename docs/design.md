@@ -149,11 +149,11 @@ hook 反馈使用 `PostToolUse` 的 `additionalContext` 字段——非错误反
 |---|---|
 | `feedback_xxx.md` 等下划线前缀 | 文件名改为连字符：`feedback_xxx.md` → `feedback-xxx.md`，同步更新索引链接，同时统一 frontmatter |
 | `feedback-xxx.md` 等连字符前缀 | 保留文件名，统一 frontmatter 到 canonical form |
-| `xxx-status.md` 等无前缀 | 保留文件名，从内容或 `modified` 推断 `type` 写入 frontmatter |
+| `xxx-status.md` 等无前缀 | 保留文件名，从 frontmatter 的 `type` / `node_type` 或文件名前缀推断 `type` 写入 frontmatter；推断不出的列入「需人工确认」 |
 
 文件名迁移时，索引链接必须同步改写，否则会产生断链。迁移前先扫描全目录建立旧名到新名的映射，一次性替换。
 
-**`as_of` 推断**：优先从正文提取日期（`YYYY-MM-DD` 或 `YYYY-MM-DD` 变体），其次用 frontmatter 的 `modified`，都没有则留空并在报告中列出。
+**`as_of` 推断**：优先从正文提取日期（`YYYY-MM-DD`），其次用 frontmatter 的 `modified`，都没有则留空并在报告中列出。
 
 **`type` 推断**：从文件名前缀（`feedback_` / `feedback-` → feedback）、frontmatter 现有 `type` 或 `node_type` 取。
 
@@ -229,7 +229,7 @@ promote 只负责发现和提议，正文合并在用户确认后由 Claude 执�
 | reference | `as_of` 距今超过 N 天 | 180 天 |
 | user / feedback | 不检查 | — |
 
-阈值可在配置文件中覆盖。
+阈值可在命令行覆盖：`--days N` 表示 project 阈值 N 天、reference 自动取 2N 天（默认 90 / 180）。
 
 **只报告，不修改**。过时判断需要人确认：项目可能确实停滞了，而不是记忆写错了。
 
@@ -248,7 +248,7 @@ Claude 自动写入 ────────────────┤
                                 │
                                 ▼
                              promote
-                        （依赖 recall 的相似度）
+                     （依赖统一命名与描述的可比性）
 ```
 
 **写入时为下游负责**是贯穿设计的原则：`as_of` 让 stale 能机械判断，统一命名让 recall 能可靠检索，统一 frontmatter 让 normalize 只处理存量。

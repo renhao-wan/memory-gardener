@@ -25,7 +25,7 @@ normalize 会改文件名并同步索引链接，失败会留下断链，因此*
 ## 必须向用户讲清楚的
 
 - 改名会同时改写 `MEMORY.md` 的索引链接和正文里的 `[[wikilink]]`，一次完成。
-- 三类文件名会被迁移：`feedback_xxx.md` → `feedback-xxx.md`；`feedback-xxx.md` 保留文件名只统一 frontmatter；`xxx-status.md` 等无前缀文件从内容或 `modified` 推断 type 后写入 frontmatter。
+- 三类文件名会被迁移：`feedback_xxx.md` → `feedback-xxx.md`；`feedback-xxx.md` 保留文件名只统一 frontmatter；`xxx-status.md` 等无前缀文件从 frontmatter 的 `type` / `node_type` 或文件名前缀推断 type 后写入 frontmatter，推断不出的进「需人工确认」。
 - 推断不出的项（`type` 无法判定、`as_of` 无法推断、改名目标冲突、纯大小写改名）不会猜，列进「需人工确认」。
 - 执行前每个被改文件都会留一份 `.bak-<时间戳>` 备份。
 
