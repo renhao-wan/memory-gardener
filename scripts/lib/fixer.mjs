@@ -215,6 +215,11 @@ export function applyFixes(memoryDir, findings) {
     if (memory.willWrite) {
       if (memory.hasMem) backup(memoryDir);
       writeFileSync(memory.memPath, memory.bom + memory.next, 'utf8');
+      // 新建空索引时 memory.changes 里没有任何条目（没有行修复、没有孤儿），
+      // 但确实写了盘，必须如实报告，否则用户以为 tidy 什么都没做。
+      if (!memory.hasMem && memory.changes.length === 0) {
+        changes.push({ rule: 'memory-md-created', file: MEMORY_MD, before: null, after: null });
+      }
       changes.push(...memory.changes);
     }
   } catch (err) {

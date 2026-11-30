@@ -152,11 +152,14 @@ test('applyFixes 只改 frontmatter 顶层的 name，不动嵌套键', (t) => {
   assert.ok(text.includes('  name: 嵌套名'));
 });
 
-test('applyFixes MEMORY.md 缺失且目录为空时也创建', (t) => {
+test('applyFixes MEMORY.md 缺失且目录为空时也创建，并如实报告这次写入', (t) => {
   const dir = makeDir(t, {});
   const { changes } = applyFixes(dir, collectFindings(dir));
   assert.ok(existsSync(join(dir, 'MEMORY.md')));
-  assert.deepEqual(changes, []);
+  // 新建空索引没有行级改动，但确实写了盘；changes 必须体现，否则报告说「没改任何东西」。
+  assert.deepEqual(changes, [
+    { rule: 'memory-md-created', file: 'MEMORY.md', before: null, after: null },
+  ]);
 });
 
 test('applyFixes 保留 CRLF 换行', (t) => {
