@@ -58,6 +58,7 @@ for (const dir of targets) {
   // 默认只出计划；只有 --apply 才落盘。改名会造成断链，值得多一道确认（design 第 9 节）。
   let changes = [];
   let error = null;
+  let afterPlan = null;
   if (apply) {
     try {
       ({ changes } = applyNormalizePlan(dir, plan));
@@ -65,8 +66,11 @@ for (const dir of targets) {
       changes = err?.changes ?? [];
       error = err?.message ?? String(err);
     }
+    // 与 tidy 的 after 语义一致：ok 应反映执行后的状态，而不是执行前的待办。
+    // 否则 `--apply` 成功清空所有待办后，ok 仍是 false，调用方会误判失败。
+    if (!error) afterPlan = planNormalize(dir);
   }
-  output.push({ dir, plan, changes, ...(error ? { error } : {}) });
+  output.push({ dir, plan, afterPlan, changes, ...(error ? { error } : {}) });
 }
 
 const pending = (plan) =>
@@ -77,7 +81,11 @@ if (asJson) {
     JSON.stringify(
       {
         applied: apply,
-        ok: output.every((o) => !o.error && pending(o.plan) === 0 && o.plan.unresolved.length === 0),
+        // 未 --apply 时看计划（有待办即 false），--apply 后改看执行结果。
+        ok: output.every((o) => {
+          const p = o.afterPlan ?? o.plan;
+          return !o.error && pending(p) === 0 && p.unresolved.length === 0;
+        }),
         output,
       },
       null,
@@ -88,7 +96,7 @@ if (asJson) {
   console.log('没有找到需要迁移的 memory 目录');
 } else {
   const lines = [];
-  for (const { dir, plan, changes, error } of output) {
+  for (const { dir, plan, afterPlan, changes, error } of output) {
     lines.push(`memory-gardener normalize  ${dir}`);
     if (error) lines.push(`  写入失败，已中止：${error}`);
 
@@ -107,6 +115,12 @@ if (asJson) {
       lines.push(`  已执行 ${changes.length} 处改动`);
       for (const c of changes) {
         lines.push(`    ${c.rule}  ${c.file}${c.after ? ` → ${c.after}` : ''}`);
+      }
+      // 执行后仍有待办（改名失败、目标被占用等），如实说明，不能只说「已执行」。
+      const left = afterPlan ? pending(afterPlan) : 0;
+      const leftUnresolved = afterPlan ? afterPlan.unresolved.length : 0;
+      if (left > 0 || leftUnresolved > 0) {
+        lines.push(`  执行后仍有 ${left} 项待办、${leftUnresolved} 项需人工确认`);
       }
     } else if (pending(plan) > 0) {
       lines.push('  这是计划，加 --apply 执行');

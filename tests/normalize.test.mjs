@@ -496,3 +496,34 @@ test('--scope 后跟选项时不被误吞，报错退出 2', () => {
   const r = runNormalize(['--scope', '--json']);
   assert.equal(r.code, 2, r.out);
 });
+
+test('--apply 成功后 --json 的 ok 为 true（看执行结果，不看执行前的计划）', (t) => {
+  // 回归：曾用 apply 前的 plan 判断 ok，清空所有待办后仍报 false，调用方误判失败。
+  const dir = makeDir(t, {
+    'feedback_old.md':
+      '---\nname: feedback_old\ndescription: d\nmetadata:\n  type: feedback\n---\n',
+    'MEMORY.md': '- [o](feedback_old.md) — d\n',
+  });
+  const before = runNormalize(['--memory-dir', dir, '--json']);
+  const plan = JSON.parse(before.out);
+  assert.equal(plan.ok, false, '有待办时 ok 应为 false');
+
+  const after = runNormalize(['--memory-dir', dir, '--json', '--apply']);
+  const applied = JSON.parse(after.out);
+  assert.equal(applied.ok, true, applied.out);
+  assert.ok(applied.output[0].changes.length > 0);
+});
+
+test('--apply 执行后仍有需人工确认项时，ok 为 false 且文本如实说明', (t) => {
+  const dir = makeDir(t, {
+    'feedback_中文.md':
+      '---\nname: feedback_中文\ndescription: d\nmetadata:\n  type: feedback\n---\n',
+    'MEMORY.md': '',
+  });
+  const r = runNormalize(['--memory-dir', dir, '--json', '--apply']);
+  const parsed = JSON.parse(r.out);
+  assert.equal(parsed.ok, false, 'unresolved 仍在时 ok 应为 false');
+
+  const text = runNormalize(['--memory-dir', dir, '--apply']);
+  assert.match(text.out, /需人工确认/);
+});
