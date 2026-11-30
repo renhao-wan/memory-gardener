@@ -468,6 +468,23 @@ test('跨目录同名链接（../other/a_b.md、sub/a_b.md）不被本目录改�
   assert.ok(text.includes('[sub](sub/a_b.md)'), '子目录外链不应被改');
 });
 
+test('跨目录同名 [[wikilink]] 也不被本目录改名波及', (t) => {
+  // 与上面的 Markdown 链接同规则：带真实目录前缀的 wikilink 指向别处同名文件。
+  const dir = makeDir(t, {
+    'a_b.md': '---\nname: a_b\ndescription: x\nmetadata:\n  type: feedback\n---\n',
+    'notes.md':
+      '---\nname: notes\ndescription: x\nmetadata:\n  type: feedback\n---\n' +
+      '[[a_b]] 与 [[a_b#sec]] 与 [[sub/a_b]] 与 [[../other/a_b]]\n',
+    'MEMORY.md': '- [a](a_b.md) — x\n',
+  });
+  applyNormalizePlan(dir, planNormalize(dir));
+  const text = readFileSync(join(dir, 'notes.md'), 'utf8');
+  assert.ok(text.includes('[[a-b]]'));
+  assert.ok(text.includes('[[a-b#sec]]'));
+  assert.ok(text.includes('[[sub/a_b]]'), '子目录 wikilink 不应被改');
+  assert.ok(text.includes('[[../other/a_b]]'), '指向别处的 wikilink 不应被改');
+});
+
 test('--scope 取值非法时报错退出 2', () => {
   const r = runNormalize(['--scope', 'bogus']);
   assert.equal(r.code, 2, r.out);

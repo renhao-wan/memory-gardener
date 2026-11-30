@@ -289,6 +289,9 @@ function mapWikiTarget(raw, renameMap) {
   const slash = body.lastIndexOf('/');
   const dir = slash === -1 ? '' : body.slice(0, slash + 1);
   const base = slash === -1 ? body : body.slice(slash + 1);
+  // 与 mapLinkTarget 同一规则：带真实目录前缀的 wikilink 指向别处的同名文件，
+  // 本目录改名不该波及；只放行无前缀与 `./` 前缀。
+  if (dir !== '' && dir !== './') return null;
   const hasExt = base.endsWith('.md');
   const to = renameMap.get(hasExt ? base : `${base}.md`);
   if (!to) return null;
