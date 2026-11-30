@@ -25,10 +25,12 @@ test('LEVELS 常量', () => {
   assert.deepEqual(LEVELS, { ERROR: 'error', WARN: 'warn', INFO: 'info' });
 });
 
-test('缺 MEMORY.md 报 error', (t) => {
+test('缺 MEMORY.md 报 error，且标为可自动修（tidy 会创建）', (t) => {
   const dir = makeDir(t, { 'a.md': validFile('a') });
   const findings = collectFindings(dir);
-  assert.ok(findings.some((f) => f.rule === 'memory-md-missing' && f.level === 'error'));
+  const f = findings.find((x) => x.rule === 'memory-md-missing');
+  assert.equal(f?.level, 'error');
+  assert.equal(f?.fixable, true, 'tidy 会创建空索引，fixable 应为 true');
 });
 
 test('缺 MEMORY.md 时仍把文件报成孤儿（交给 fixer 补索引）', (t) => {

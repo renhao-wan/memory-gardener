@@ -97,7 +97,8 @@ export function collectFindings(memoryDir, { readFile = readFileSync } = {}) {
       level: LEVELS.ERROR,
       file: MEMORY_MD,
       message: '记忆目录缺少 MEMORY.md 索引',
-      fixable: false,
+      // tidy 会创建一个空索引（design.md 第 10 节）；guard 不处理，但它看的是 level 不是 fixable。
+      fixable: true,
     });
   }
 
