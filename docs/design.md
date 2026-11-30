@@ -257,7 +257,9 @@ Claude 自动写入 ────────────────┤
 
 ```
 memory-gardener/
-├── .claude-plugin/plugin.json
+├── .claude-plugin/
+│   ├── plugin.json
+│   └── marketplace.json        # 本地安装入口
 ├── hooks/hooks.json
 ├── scripts/
 │   ├── guard.mjs              # hook 入口，只读
@@ -270,7 +272,11 @@ memory-gardener/
 │       ├── canonical.mjs      # canonical form 定义与校验
 │       ├── rules.mjs          # 规则表
 │       ├── store.mjs          # store 路径解析
-│       ├── fixer.mjs          # 修复函数
+│       ├── fixer.mjs          # tidy 的修复函数
+│       ├── normalize-plan.mjs # normalize 的改名/改写/链接同步计划
+│       ├── search.mjs         # recall 的检索与片段
+│       ├── similarity.mjs     # bigram Dice 与 promote 分组
+│       ├── staleness.mjs      # stale 的过时判定
 │       └── report.mjs         # 输出渲染
 ├── skills/
 │   ├── tidy/SKILL.md
@@ -282,8 +288,7 @@ memory-gardener/
 ├── references/
 │   └── canonical-form.md
 └── tests/
-    ├── canonical.test.mjs
-    ├── rules.test.mjs
+    ├── *.test.mjs
     └── fixtures/
 ```
 
@@ -299,6 +304,8 @@ memory-gardener/
 
 | id | 级别 | 自动修 | 说明 |
 |---|---|---|---|
+| `memory-md-missing` | error | 否 | 记忆目录缺少 MEMORY.md 索引（目录不存在时静默跳过，不报此条） |
+| `frontmatter-malformed` | error | 否 | frontmatter 本身无法解析（未闭合、行格式非法等），由 `parseFrontmatter` 的 errors 产生 |
 | `frontmatter-missing` | error | 否 | 缺 name/description/metadata |
 | `type-invalid` | error | 否 | type 不在四类内 |
 | `as-of-missing` | error | 否 | project 类缺 as_of |
@@ -310,6 +317,7 @@ memory-gardener/
 | `index-orphan` | warn | 视情况 | 文件未被索引收录；补出的索引行必须能被 `parseIndexLine` 解析回原文件名且不超 150 字符，否则不可自动修（文件名含 `)` 或 `](` 组合、或过长（≥141 字符）时不可自动修，需人工处理索引） |
 | `wikilink-broken` | warn | 否 | `[[target]]` 不存在 |
 | `duplicate-description` | info | 否 | 同目录内两条记忆的 `description` bigram Dice 相似度 ≥0.8 |
+| `file-unreadable` | warn | 否 | 文件或 MEMORY.md 读取失败，已跳过该项检查（错误处理路径产生，不针对内容做判断） |
 
 guard 只处理 error 级。tidy 处理 error + 可自动修的 warn。
 
