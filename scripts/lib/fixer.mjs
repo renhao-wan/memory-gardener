@@ -72,6 +72,13 @@ function backup(memoryDir) {
   copyFileSync(src, join(memoryDir, `${MEMORY_MD}.bak-${stamp}`));
 }
 
+// 记忆文件同样要备份：tidy 会改写它们的 frontmatter（name），这是用户数据，
+// 与 MEMORY.md 一样必须有回退路径。同一轮用同一个时间戳，便于整体回滚。
+function backupFile(memoryDir, file, stamp) {
+  const src = join(memoryDir, file);
+  copyFileSync(src, join(memoryDir, `${file}.bak-${stamp}`));
+}
+
 // 只替换围栏内顶层的 name 行，正文里的 `name:` 与嵌套键不动；引号键与 BOM 一并兼容。
 function replaceFrontmatterName(text, correct) {
   const bom = text.startsWith(BOM) ? BOM : '';
@@ -180,6 +187,8 @@ export function applyFixes(memoryDir, findings) {
 
   // 在 try 外声明：中途失败时把已落盘的改动挂到异常上，由 tidy 报告（I-3）。
   const changes = [];
+  // 与 MEMORY.md 同一时间戳，回退时一批文件对得上。
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 
   try {
     const lineFixes = fixes.filter(
@@ -201,6 +210,8 @@ export function applyFixes(memoryDir, findings) {
       const correct = f.file.replace(/\.md$/i, '');
       const fixed = replaceFrontmatterName(original, correct);
       if (fixed !== null && fixed !== original) {
+        // 先备份再写：这一步改的是用户数据文件，不是索引。
+        backupFile(memoryDir, f.file, stamp);
         writeFileSync(path, fixed, 'utf8');
         changes.push({
           rule: 'name-mismatch',

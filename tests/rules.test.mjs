@@ -541,6 +541,52 @@ test('wikilink 带 #锚点时不误报断链，真断链仍报', (t) => {
   assert.match(broken[0].message, /missing#x/);
 });
 
+test('wikilink 带真实目录前缀时本层同名文件不顶替，子目录不存在则报断链', (t) => {
+  // 回归：`[[sub/a]]` 指子目录里的 a，本层 a.md 不能顶替它，否则断链被漏报。
+  const dir = makeDir(t, {
+    'a.md': FEEDBACK('a') + '见 [[sub/a]]\n',
+    'MEMORY.md': '- [A](a.md) — a 的描述\n',
+  });
+  const broken = collectFindings(dir).filter((f) => f.rule === 'wikilink-broken');
+  assert.equal(broken.length, 1);
+  assert.match(broken[0].message, /sub\/a/);
+});
+
+test('wikilink 指向真实存在的子目录文件时不报断链', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-rules-sub-'));
+  const dir = join(root, 'memory');
+  mkdirSync(join(dir, 'sub'), { recursive: true });
+  writeFileSync(join(dir, 'a.md'), `${FEEDBACK('a')}见 [[sub/b]]\n`);
+  writeFileSync(join(dir, 'sub', 'b.md'), FEEDBACK('b'));
+  writeFileSync(join(dir, 'MEMORY.md'), '- [A](a.md) — a 的描述\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(
+    collectFindings(dir).filter((f) => f.rule === 'wikilink-broken').length,
+    0,
+  );
+});
+
+test('wikilink 的 ../ 越界目标按断链报告', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FEEDBACK('a') + '见 [[../elsewhere/a]]\n',
+    'MEMORY.md': '- [A](a.md) — a 的描述\n',
+  });
+  const broken = collectFindings(dir).filter((f) => f.rule === 'wikilink-broken');
+  assert.equal(broken.length, 1);
+});
+
+test('wikilink ./ 前缀仍按本层文件名匹配', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FEEDBACK('a') + '见 [[./b]]\n',
+    'b.md': FEEDBACK('b'),
+    'MEMORY.md': '- [A](a.md) — a 的描述\n- [B](b.md) — b 的描述\n',
+  });
+  assert.equal(
+    collectFindings(dir).filter((f) => f.rule === 'wikilink-broken').length,
+    0,
+  );
+});
+
 test('嵌套引号的描述不被二次剥引号（索引补行保留内层引号）', (t) => {
   // parseFrontmatter 已剥一层；rules/fixer/search 若再剥一层，`'"x"'` 会变成 `x`。
   const dir = makeDir(t, {

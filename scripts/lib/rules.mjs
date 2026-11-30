@@ -313,10 +313,26 @@ function checkMemoryFile(memoryDir, file, knownNames, findings, readFile) {
     if (!target || seen.has(target)) continue;
     seen.add(target);
     // [[other#section]] 的 #section 是锚点，不是文件名的一部分；查目标前先截掉，
-    // 否则合法的锚点链接会被误报断链。子目录前缀同理只取 basename。
+    // 否则合法的锚点链接会被误报断链。
     const bare = target.split('#')[0].replace(/\.md$/i, '');
-    const name = bare.slice(bare.lastIndexOf('/') + 1);
-    if (!knownNames.has(target) && !knownNames.has(target.replace(/\.md$/i, '')) && !knownNames.has(name)) {
+    // 与 normalize-plan 的 mapWikiTarget 同一规则：带真实目录前缀的链接（sub/a、../x/a）
+    // 指向别处，本目录同名的 a.md 不能顶替它——否则 `[[sub/a]]` 会因本层有 a.md 而漏报断链。
+    // 这类目标不能和本层文件名比，只能按相对 memoryDir 的真实路径验证；`../` 越界目标
+    // 一律视为无法验证，按断链报告。只放行无前缀与 `./` 前缀走 knownNames 快路径。
+    const slash = bare.lastIndexOf('/');
+    const dir = slash === -1 ? '' : bare.slice(0, slash + 1);
+    const hasRealDir = dir !== '' && dir !== './';
+    let ok;
+    if (hasRealDir) {
+      ok = !bare.split('/').includes('..') && isFile(join(memoryDir, `${bare}.md`));
+    } else {
+      const name = bare.slice(slash + 1);
+      ok =
+        knownNames.has(target) ||
+        knownNames.has(target.replace(/\.md$/i, '')) ||
+        knownNames.has(name);
+    }
+    if (!ok) {
       findings.push({
         rule: 'wikilink-broken',
         level: LEVELS.WARN,

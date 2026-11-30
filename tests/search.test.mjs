@@ -267,3 +267,22 @@ test('recall CLI：--scope 取值非法时报错退出，不静默降级成 proj
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--scope/);
 });
+
+test('recall CLI：--all 与 --scope 冲突时报错退出，不静默取其一', (t) => {
+  // 回归：曾静默以 --all 优先，用户以为查的是 user 范围，实际查了全部项目。
+  const dir = setup(t);
+  for (const args of [
+    ['JDK', '--all', '--scope', 'user'],
+    ['JDK', '--scope', 'user', '--all'],
+  ]) {
+    const r = runRecall([...args, '--memory-dir', dir]);
+    assert.equal(r.status, 2, args.join(' '));
+    assert.match(r.stderr, /冲突/);
+  }
+});
+
+test('recall CLI：--all 与 --scope all 同时给出不报错', (t) => {
+  const dir = setup(t);
+  const r = runRecall(['JDK', '--all', '--scope', 'all', '--memory-dir', dir]);
+  assert.equal(r.status, 0, r.stderr);
+});

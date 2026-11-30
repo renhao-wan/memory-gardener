@@ -57,19 +57,11 @@ function inferType(base, meta) {
   return null;
 }
 
-// as_of 推断顺序：正文日期 → frontmatter 的 modified → null。只接受合法日期。
-function inferAsOf(body, meta) {
-  const re = /\b(20\d{2}-\d{2}-\d{2})\b/g;
-  let m;
-  while ((m = re.exec(body)) !== null) {
-    if (isValidDate(m[1])) return m[1];
-  }
-  if (meta && typeof meta === 'object' && typeof meta.modified === 'string') {
-    const d = meta.modified.slice(0, 10);
-    if (isValidDate(d)) return d;
-  }
-  return null;
-}
+// as_of 不再从正文或 modified 推断。规范的定义是「这条记忆描述的事实，在该日期成立」，
+// 不是文件修改时间；而正文里出现的第一个日期常常是截止日期、里程碑或示例
+// （实测「迁移窗口定在 2024-03-15 之前完成」会被当成事实成立日），猜错后 stale
+// 会基于错误日期判断，且用户从「统一 frontmatter N 个文件」里看不出来。
+// 只认 frontmatter 里已有的合法 as_of；推断不出就交给人工确认。
 
 // ---- frontmatter 外科手术式改写：只动 name/description/metadata.type/as_of，
 // ---- 其余字段（originSessionId、modified、node_type 等）原样保留，避免丢数据。
@@ -354,7 +346,7 @@ export function planNormalize(memoryDir) {
       continue;
     }
 
-    const { frontmatter, body, errors } = parseFrontmatter(text);
+    const { frontmatter, errors } = parseFrontmatter(text);
     if (errors.length > 0) {
       unresolved.push({ file, reason: `frontmatter 解析失败：${errors.join('；')}` });
       continue;
@@ -410,15 +402,22 @@ export function planNormalize(memoryDir) {
     }
 
     // as_of 只对 project/reference 有意义；user/feedback 的偏好和指导不因时间失效。
-    // 已有合法 as_of 优先保留，其次正文日期，再次 modified。
+    // 只认 frontmatter 已有的合法值，不再从正文或 modified 推断（见文件顶部说明）。
     // parseFrontmatter 已剥过一次引号（见 canonical.mjs parseSimpleYaml）；
     // 这里再调 unquoteValue 会把 `'"x"'` 的内层引号也吃掉，写回时丢内容。
     const rawAsOf = typeof meta.as_of === 'string' ? meta.as_of.trim() : '';
     const usesAsOf = type === 'project' || type === 'reference';
     const hasValidAsOf = rawAsOf !== '' && isValidDate(rawAsOf);
-    const asOf = usesAsOf ? (hasValidAsOf ? rawAsOf : inferAsOf(body, meta)) : rawAsOf || null;
-    if (type === 'project' && !asOf) {
-      unresolved.push({ file, reason: 'project 类型无法推断 as_of' });
+    const asOf = usesAsOf ? (hasValidAsOf ? rawAsOf : null) : rawAsOf || null;
+    if (usesAsOf && !asOf) {
+      // project 必须有 as_of，推不出来就是硬缺口；reference 可选，只是提供信息。
+      unresolved.push({
+        file,
+        reason:
+          type === 'project'
+            ? 'project 类型缺少 as_of，请手动填写事实成立日期'
+            : 'reference 类型没有 as_of，如需 stale 检查请手动填写',
+      });
     }
 
     const rawDescription =

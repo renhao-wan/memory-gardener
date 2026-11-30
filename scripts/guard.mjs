@@ -42,14 +42,25 @@ export function isDirectChild(filePath, memoryDir) {
   return !file.slice(dir.length + 1).includes('/');
 }
 
-export function buildContext(findings) {
-  const errors = findings.filter((f) => f.level === 'error');
-  if (errors.length === 0) return null;
-  const lines = errors.map((f) => `- ${f.file}${f.line ? `:${f.line}` : ''} — ${f.message}`);
+// 默认只看 error。guard 额外放行 index-orphan（warn 级）：Claude 写记忆最常犯的错
+// 是写了文件忘了更新 MEMORY.md，而这条规则正是 warn，若按级别过滤就永远提示不到。
+// 保持默认参数不变，让「只报 error」这个契约对其它调用方仍然成立。
+const GUARD_EXTRA_RULES = new Set(['index-orphan']);
+// 写 MEMORY.md 时可能一次带出很多存量孤儿，提示太长反而没人看。截断并说明总数。
+const MAX_SHOWN = 8;
+
+export function buildContext(findings, { extraRules = new Set() } = {}) {
+  const shown = findings.filter((f) => f.level === 'error' || extraRules.has(f.rule));
+  if (shown.length === 0) return null;
+  const lines = shown
+    .slice(0, MAX_SHOWN)
+    .map((f) => `- ${f.file}${f.line ? `:${f.line}` : ''} — ${f.message}`);
+  if (shown.length > MAX_SHOWN) lines.push(`- …另有 ${shown.length - MAX_SHOWN} 条同类问题`);
   return [
     '记忆格式检查发现问题，请修正后再继续：',
     ...lines,
     `规则见 memory-gardener 的 canonical form：name 等于文件名、metadata.type 四选一、project 类型必须有 as_of（YYYY-MM-DD）、索引行不超 ${INDEX_LINE_MAX} 字符。`,
+    '如果这次是新建记忆，记得在同一次写入里把它补进 MEMORY.md 索引。',
   ].join('\n');
 }
 
@@ -173,18 +184,27 @@ export function guardMain(hookInput, state = new Map(), { projectsRoot } = {}) {
   }
 
   // 只收与本次写入相关的 finding：目标文件自己的，以及（仅当写入的就是 MEMORY.md 时）MEMORY.md 的。
-  // 这样写一个合规的 b.md 不会连带报出 MEMORY.md 里与本此写入无关的存量问题。
+  // 这样写一个合规的 b.md 不会连带报出 MEMORY.md 里与本次写入无关的存量问题。
   // 文件名比较大小写不敏感（Windows 下 A.md 与 a.md 是同一文件）。
+  const wroteIndex = sameName(targetBase, 'MEMORY.md');
   const relevant = findings.filter((f) => {
     // MEMORY.md 缺失时由 tidy 创建，guard 不处理。
     if (f.rule === 'memory-md-missing') return false;
+    // 写 MEMORY.md 时索引本身的变化会作用到其它文件：删掉一条索引就让那条记忆变成孤儿。
+    // 这类 finding 的 file 是被孤立的记忆文件，不是 MEMORY.md，不能只按目标文件名过滤，
+    // 否则「写索引时漏掉某条」这个最常见的失误恰好提示不到。
+    if (wroteIndex && f.rule === 'index-orphan') return true;
     return sameName(f.file, targetBase);
   });
 
   const keyFor = (f) => `${sessionId}|${f.file}|${f.rule}`;
-  const emit = relevant.filter((f) => f.level === 'error' && shouldEmit(state, keyFor(f)));
+  // index-orphan 是 warn，但对「写记忆」这个动作同样是要修的错：新文件没进索引。
+  const emit = relevant.filter(
+    (f) =>
+      (f.level === 'error' || GUARD_EXTRA_RULES.has(f.rule)) && shouldEmit(state, keyFor(f)),
+  );
 
-  const context = buildContext(emit);
+  const context = buildContext(emit, { extraRules: GUARD_EXTRA_RULES });
   if (!context) return { context: null };
 
   for (const f of emit) recordEmit(state, keyFor(f));

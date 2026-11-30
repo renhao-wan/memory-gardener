@@ -105,7 +105,16 @@ if (asJson) {
       lines.push('  无需迁移');
     } else {
       for (const r of plan.renames) lines.push(`  改名  ${r.from} → ${r.to}`);
-      if (rewrites.length > 0) lines.push(`  统一 frontmatter  ${rewrites.length} 个文件`);
+      if (rewrites.length > 0) {
+        lines.push(`  统一 frontmatter  ${rewrites.length} 个文件`);
+        // as_of 会被写入文件并影响 stale 判断，用户加 --apply 前必须看到具体值。
+        // 只列出会带 as_of 的条目；没有 as_of 的在下方「需人工确认」里单独说明。
+        for (const f of rewrites) {
+          if (f.as_of) lines.push(`    ${f.file}  as_of ${f.as_of}`);
+        }
+        const missing = rewrites.filter((f) => !f.as_of && (f.type === 'project' || f.type === 'reference'));
+        for (const f of missing) lines.push(`    ${f.file}  as_of 无（${f.type} 类型）`);
+      }
     }
     if (plan.unresolved.length > 0) {
       lines.push('  需人工确认：');

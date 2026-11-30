@@ -79,6 +79,30 @@ test('buildContext 忽略 warn 与 info，只保留 error', () => {
   assert.equal(ctx.includes('INFO_MARK'), false);
 });
 
+test('buildContext 可通过 extraRules 放行指定 warn 规则', () => {
+  const ctx = buildContext(
+    [
+      { rule: 'index-orphan', level: 'warn', file: 'a.md', message: 'ORPHAN_MARK', fixable: true },
+      { rule: 'wikilink-broken', level: 'warn', file: 'a.md', message: 'WIKI_MARK', fixable: false },
+    ],
+    { extraRules: new Set(['index-orphan']) },
+  );
+  assert.ok(ctx.includes('ORPHAN_MARK'));
+  assert.equal(ctx.includes('WIKI_MARK'), false);
+});
+
+test('buildContext 条目过多时截断并告知总数', () => {
+  const findings = Array.from({ length: 20 }, (_, i) => ({
+    rule: 'index-orphan',
+    level: 'warn',
+    file: `f${i}.md`,
+    message: '未收录',
+    fixable: true,
+  }));
+  const ctx = buildContext(findings, { extraRules: new Set(['index-orphan']) });
+  assert.ok(ctx.includes('另有 12 条'), ctx);
+});
+
 test('buildContext 带行号时输出 file:line', () => {
   const ctx = buildContext([
     { rule: 'e', level: 'error', file: 'MEMORY.md', line: 7, message: '超长', fixable: true },
@@ -274,6 +298,72 @@ test('guardMain 连续三次只提示前两次（防死循环）', () => {
     assert.ok(guardMain(input, state, { projectsRoot: root }).context);
     assert.ok(guardMain(input, state, { projectsRoot: root }).context);
     assert.equal(guardMain(input, state, { projectsRoot: root }).context, null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardMain 写新记忆但没更新 MEMORY.md 时提示', () => {
+  // 回归：index-orphan 是 warn 级，guard 曾只收 error，导致「写了文件忘了补索引」
+  // 这个最常见的失误恰好提示不到，而 capture skill 声称 guard 会自动检查。
+  const { root, cwd } = setupProject({
+    'MEMORY.md': '',
+    'feedback-new.md':
+      '---\nname: feedback-new\ndescription: 新记忆\nmetadata:\n  type: feedback\n---\n正文\n',
+  });
+  try {
+    const input = {
+      session_id: 'orphan',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'feedback-new.md') },
+    };
+    const { context } = guardMain(input, new Map(), { projectsRoot: root });
+    assert.ok(context, '应提示新记忆未进索引');
+    assert.ok(context.includes('feedback-new.md'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardMain 写 MEMORY.md 删掉索引导致他人变孤儿时提示', () => {
+  const { root, cwd } = setupProject({
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+    'a.md': '---\nname: a\ndescription: 描述\nmetadata:\n  type: feedback\n---\n正文\n',
+  });
+  try {
+    // 写入后索引为空，a.md 成了孤儿。
+    writeFileSync(join(root, encodeProjectPath(cwd), 'memory', 'MEMORY.md'), '');
+    const input = {
+      session_id: 'idx',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'MEMORY.md') },
+    };
+    const { context } = guardMain(input, new Map(), { projectsRoot: root });
+    assert.ok(context, '应提示索引删行后 a.md 未收录');
+    assert.ok(context.includes('a.md'));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardMain 索引孤儿提示不超过 MAX_SHOWN 条', () => {
+  const files = { 'MEMORY.md': '' };
+  for (let i = 0; i < 20; i += 1) {
+    files[`f${i}.md`] = `---\nname: f${i}\ndescription: d${i}\nmetadata:\n  type: feedback\n---\n`;
+  }
+  const { root, cwd } = setupProject(files);
+  try {
+    const idxInput = {
+      session_id: 'many',
+      cwd,
+      tool_name: 'Write',
+      tool_input: { file_path: join(root, encodeProjectPath(cwd), 'memory', 'MEMORY.md') },
+    };
+    const { context } = guardMain(idxInput, new Map(), { projectsRoot: root });
+    assert.ok(context.includes('另有'), context);
+    assert.ok(context.split('\n').filter((l) => l.startsWith('- ')).length <= 9, context);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -127,29 +127,33 @@ test('目标文件名已存在时列入 unresolved 且不改名', (t) => {
   assert.ok(readdirSync(dir).includes('a-b.md'));
 });
 
-test('as_of 从正文日期推断', (t) => {
+test('as_of 不从正文日期推断，避免把截止日期当成事实成立日', (t) => {
+  // 回归：「迁移窗口定在 2024-03-15 之前完成」里的日期是截止日期，不是 as_of 的语义。
+  // 猜错会让 stale 基于错误日期判断，而用户从「统一 frontmatter N 个文件」里看不出来。
   const dir = makeDir(t, {
     'project-state.md':
       '---\nname: project-state\ndescription: x\nmetadata:\n  type: project\n---\n\n2026-03-04 更新了状态',
     'MEMORY.md': '- [x](project-state.md) — x\n',
   });
   const plan = planNormalize(dir);
-  assert.equal(plan.frontmatterFixes[0].as_of, '2026-03-04');
+  assert.equal(plan.frontmatterFixes[0].as_of, null);
+  assert.ok(plan.unresolved.some((u) => u.file === 'project-state.md'));
   applyNormalizePlan(dir, plan);
-  assert.ok(readFileSync(join(dir, 'project-state.md'), 'utf8').includes('as_of: 2026-03-04'));
+  assert.ok(!readFileSync(join(dir, 'project-state.md'), 'utf8').includes('as_of:'));
 });
 
-test('as_of 从 frontmatter modified 推断', (t) => {
+test('as_of 不从 frontmatter modified 推断（modified 是修改时间，不是事实成立日）', (t) => {
   const dir = makeDir(t, {
     'project-state.md':
       '---\nname: project-state\ndescription: x\nmetadata:\n  type: project\n  modified: 2026-05-06T01:02:03.000Z\n---\n\n正文',
     'MEMORY.md': '- [x](project-state.md) — x\n',
   });
   const plan = planNormalize(dir);
-  assert.equal(plan.frontmatterFixes[0].as_of, '2026-05-06');
+  assert.equal(plan.frontmatterFixes[0].as_of, null);
+  assert.ok(plan.unresolved.some((u) => u.file === 'project-state.md'));
 });
 
-test('已有合法 as_of 不被推断值覆盖', (t) => {
+test('已有合法 as_of 原样保留（不覆盖、不改写）', (t) => {
   const dir = makeDir(t, {
     'project-state.md':
       '---\nname: project-state\ndescription: x\nmetadata:\n  type: project\n  as_of: 2026-01-02\n---\n\n2026-03-04 更新',
@@ -157,9 +161,10 @@ test('已有合法 as_of 不被推断值覆盖', (t) => {
   });
   const plan = planNormalize(dir);
   assert.equal(plan.frontmatterFixes[0].as_of, '2026-01-02');
+  assert.equal(plan.unresolved.length, 0);
 });
 
-test('project 缺 as_of 且推断不出时列入需人工确认但仍可修 type', (t) => {
+test('project 缺 as_of 时列入需人工确认但仍可修 type', (t) => {
   const dir = makeDir(t, {
     'project-state.md':
       '---\nname: project-state\ndescription: x\nmetadata:\n  node_type: memory\n  type: project\n---\n\n无日期',
@@ -192,14 +197,26 @@ test('user/feedback 不推断 as_of', (t) => {
   assert.ok(!readFileSync(join(dir, 'feedback-style.md'), 'utf8').includes('as_of:'));
 });
 
-test('reference 类型从正文推断 as_of', (t) => {
+test('reference 类型没有 as_of 时列入需人工确认，不猜', (t) => {
   const dir = makeDir(t, {
     'reference-api.md':
       '---\nname: reference-api\ndescription: x\nmetadata:\n  type: reference\n---\n\n2026-04-05 核对过',
     'MEMORY.md': '- [x](reference-api.md) — x\n',
   });
   const plan = planNormalize(dir);
+  assert.equal(plan.frontmatterFixes[0].as_of, null);
+  assert.ok(plan.unresolved.some((u) => u.file === 'reference-api.md'));
+});
+
+test('reference 类型已有合法 as_of 时保留', (t) => {
+  const dir = makeDir(t, {
+    'reference-api.md':
+      '---\nname: reference-api\ndescription: x\nmetadata:\n  type: reference\n  as_of: 2026-04-05\n---\n\n正文',
+    'MEMORY.md': '- [x](reference-api.md) — x\n',
+  });
+  const plan = planNormalize(dir);
   assert.equal(plan.frontmatterFixes[0].as_of, '2026-04-05');
+  assert.equal(plan.unresolved.length, 0);
 });
 
 test('改名时同步更新正文 wikilink', (t) => {
@@ -239,6 +256,21 @@ test('normalize 默认只出计划不写盘并提示 --apply', (t) => {
   assert.ok(r.out.includes('--apply'));
   assert.ok(readdirSync(dir).includes('feedback_git_prefer_merge.md'));
   assert.ok(!readdirSync(dir).includes('feedback-git-prefer-merge.md'));
+});
+
+test('normalize 计划里逐条列出将要写入的 as_of', (t) => {
+  // as_of 决定 stale 的判断，用户加 --apply 前必须看到具体值，不能只报「N 个文件」。
+  // 用下划线文件名确保这两个文件都需要改写，才会出现在该列表里。
+  const dir = makeDir(t, {
+    'project_state.md':
+      '---\nname: project_state\ndescription: x\nmetadata:\n  type: project\n  as_of: 2026-01-02\n---\n\n正文',
+    'project_no_date.md':
+      '---\nname: project_no_date\ndescription: y\nmetadata:\n  type: project\n---\n\n无日期',
+    'MEMORY.md': '- [S](project_state.md) — x\n- [N](project_no_date.md) — y\n',
+  });
+  const r = runNormalize(['--memory-dir', dir]);
+  assert.ok(r.out.includes('project-state.md  as_of 2026-01-02'), r.out);
+  assert.ok(r.out.includes('project-no-date.md  as_of 无（project 类型）'), r.out);
 });
 
 test('normalize --apply 执行改名', (t) => {

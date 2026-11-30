@@ -186,6 +186,21 @@ test('applyFixes 改 MEMORY.md 前生成备份', (t) => {
   assert.equal(readFileSync(join(dir, backups[0]), 'utf8'), before);
 });
 
+test('applyFixes 改记忆文件的 name 前也生成备份', (t) => {
+  // tidy 会改写用户数据文件本身（frontmatter 的 name），必须和 MEMORY.md 一样可回退。
+  const dir = makeDir(t, {
+    'a.md': '---\nname: wrong\ndescription: 描述\nmetadata:\n  type: feedback\n---\n正文\n',
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+  });
+  const before = readFileSync(join(dir, 'a.md'), 'utf8');
+  const { changes } = applyFixes(dir, collectFindings(dir));
+  assert.ok(changes.some((c) => c.rule === 'name-mismatch'));
+
+  const backups = readdirSync(dir).filter((f) => f.startsWith('a.md.bak-'));
+  assert.equal(backups.length, 1, readdirSync(dir).join(', '));
+  assert.equal(readFileSync(join(dir, backups[0]), 'utf8'), before);
+});
+
 test('applyFixes 无 finding 时不写盘也不备份', (t) => {
   const dir = makeDir(t, {
     'a.md': FM('a'),
