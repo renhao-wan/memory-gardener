@@ -305,7 +305,7 @@ memory-gardener/
 | id | 级别 | 自动修 | 说明 |
 |---|---|---|---|
 | `memory-md-missing` | error | 否 | 记忆目录缺少 MEMORY.md 索引（目录不存在时静默跳过，不报此条） |
-| `frontmatter-malformed` | error | 否 | frontmatter 本身无法解析（未闭合、行格式非法等），由 `parseFrontmatter` 的 errors 产生 |
+| `frontmatter-malformed` | error | 否 | frontmatter 用 `---` 开围栏但没有闭合行，由 `parseFrontmatter` 的 errors 产生 |
 | `frontmatter-missing` | error | 否 | 缺 name/description/metadata |
 | `type-invalid` | error | 否 | type 不在四类内 |
 | `as-of-missing` | error | 否 | project 类缺 as_of |
