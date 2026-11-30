@@ -1,6 +1,7 @@
 ---
 name: tidy
 description: 整理 memory 的格式问题。当用户说「整理记忆」「记忆有没有问题」「修一下 MEMORY.md」「memory 乱了」，或调用 /memory-gardener:tidy 时使用。直接修复机械问题并报告改动，没有预览步骤。
+argument-hint: [--scope all]
 ---
 
 # 整理 memory

@@ -1,6 +1,7 @@
 ---
 name: stale
 description: 找出可能过时的 project 和 reference 记忆。当用户说「哪些记忆过时了」「该复核哪些记忆」「记忆该更新了吗」「有没有失效的记忆」，或调用 /memory-gardener:stale 时使用。
+argument-hint: [--scope all] [--days 90]
 ---
 
 # 过时检测

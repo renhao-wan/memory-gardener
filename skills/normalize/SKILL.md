@@ -1,6 +1,7 @@
 ---
 name: normalize
 description: 把存量 memory 迁移到统一格式。当用户说「统一记忆格式」「迁移旧记忆」「一堆下划线命名的记忆」「文件名不规范」，或调用 /memory-gardener:normalize 时使用。默认只输出计划，加 apply 才真正执行。
+argument-hint: [--scope all] [--apply]
 ---
 
 # 迁移存量记忆

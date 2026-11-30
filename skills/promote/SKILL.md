@@ -1,6 +1,7 @@
 ---
 name: promote
 description: 找出跨项目重复的 feedback 记忆，提议提升为全局（personal store）。当用户说「哪些记忆该放全局」「同一条记了好几遍」「提炼跨项目偏好」「该提升哪些记忆」，或调用 /memory-gardener:promote 时使用。
+argument-hint: [--threshold 0.8]
 ---
 
 # 跨项目提炼

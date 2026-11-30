@@ -1,6 +1,7 @@
 ---
 name: capture
 description: 把用户明确要求记住的内容按规范写入 memory。当用户说「记住这个」「记一下」「别忘了」「存到记忆里」，或调用 /memory-gardener:capture 时使用。
+argument-hint: <要记住的内容>
 ---
 
 # 录入记忆
