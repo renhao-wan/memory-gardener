@@ -411,7 +411,9 @@ export function planNormalize(memoryDir) {
 
     // as_of 只对 project/reference 有意义（design 第 3 节：user/feedback 不需要）。
     // 已有合法 as_of 优先保留，其次正文日期，再次 modified。
-    const rawAsOf = typeof meta.as_of === 'string' ? unquoteValue(meta.as_of.trim()) : '';
+    // parseFrontmatter 已剥过一次引号（见 canonical.mjs parseSimpleYaml）；
+    // 这里再调 unquoteValue 会把 `'"x"'` 的内层引号也吃掉，写回时丢内容。
+    const rawAsOf = typeof meta.as_of === 'string' ? meta.as_of.trim() : '';
     const usesAsOf = type === 'project' || type === 'reference';
     const hasValidAsOf = rawAsOf !== '' && isValidDate(rawAsOf);
     const asOf = usesAsOf ? (hasValidAsOf ? rawAsOf : inferAsOf(body, meta)) : rawAsOf || null;
@@ -420,7 +422,7 @@ export function planNormalize(memoryDir) {
     }
 
     const rawDescription =
-      typeof frontmatter.description === 'string' ? unquoteValue(frontmatter.description.trim()) : '';
+      typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
     const fix = {
       file: targetFile,
       source: file,

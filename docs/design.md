@@ -110,7 +110,7 @@ hook 反馈使用 `PostToolUse` 的 `additionalContext` 字段——非错误反
 
 **只处理 error 级问题**。风格偏好、内容重复不在这里管。
 
-**防死循环**：按 `session_id` + 文件路径 + 规则 id 记录已提示次数，同一组合提示超过 2 次后静默。
+**防死循环**：按 `session_id` + 文件路径 + 规则 id 记录已提示次数，同一组合提示 2 次（`MAX_EMITS`）后静默。
 
 **性能**：超时 5 秒；目录只 `readdir`/`stat` 取文件名列表，内容只读被写入的文件和 `MEMORY.md`，其余文件用最小的合规 stub 代替，不读盘。
 
@@ -261,6 +261,11 @@ memory-gardener/
 │   ├── plugin.json
 │   └── marketplace.json        # 本地安装入口
 ├── hooks/hooks.json
+├── README.md                   # 安装、命令、已知限制
+├── package.json                # npm test / engines
+├── docs/
+│   ├── design.md               # 本文档
+│   └── plans/                  # 实施计划
 ├── scripts/
 │   ├── guard.mjs              # hook 入口，只读
 │   ├── tidy.mjs               # 整理入口，可写
@@ -304,7 +309,7 @@ memory-gardener/
 
 | id | 级别 | 自动修 | 说明 |
 |---|---|---|---|
-| `memory-md-missing` | error | 否 | 记忆目录缺少 MEMORY.md 索引（目录不存在时静默跳过，不报此条） |
+| `memory-md-missing` | error | 是（创建空索引） | 记忆目录缺少 MEMORY.md 索引（目录不存在时静默跳过，不报此条） |
 | `frontmatter-malformed` | error | 否 | frontmatter 用 `---` 开围栏但没有闭合行，由 `parseFrontmatter` 的 errors 产生 |
 | `frontmatter-missing` | error | 否 | 缺 name/description/metadata |
 | `type-invalid` | error | 否 | type 不在四类内 |
@@ -312,7 +317,7 @@ memory-gardener/
 | `as-of-invalid` | error | 否 | as_of 不是 YYYY-MM-DD |
 | `name-mismatch` | error | 是 | name 与文件名不一致 |
 | `name-not-kebab` | error | 否 | name 非 kebab-case（改名归 normalize） |
-| `index-line-too-long` | error | 是 | 索引行 >150 字符 |
+| `index-line-too-long` | error | 视情况 | 索引行 >150 字符；截断后仍能 `parseIndexLine` 回原文件名才可自动修（文件名 ≥141 字符时不可修） |
 | `index-target-missing` | error | 是 | 索引指向的文件不存在 |
 | `index-orphan` | warn | 视情况 | 文件未被索引收录；补出的索引行必须能被 `parseIndexLine` 解析回原文件名且不超 150 字符，否则不可自动修（文件名含 `)` 或 `](` 组合、或过长（≥141 字符）时不可自动修，需人工处理索引） |
 | `wikilink-broken` | warn | 否 | `[[target]]` 不存在 |

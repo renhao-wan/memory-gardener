@@ -5,7 +5,6 @@ import {
   parseIndexLine,
   formatIndexLine,
   truncateIndexLine,
-  unquoteValue,
   charLength,
   INDEX_LINE_MAX,
   PLACEHOLDER_DESCRIPTION,
@@ -68,9 +67,10 @@ function orphanUnfixableReason(file, memoryDir, readFile) {
     return null;
   }
   const { frontmatter } = parseFrontmatter(text);
+  // parseFrontmatter 已剥过一次引号，这里直接用，不能再剥：`description: '"x"'` 二次剥离会吃掉内层引号。
   const rawDescription =
     typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
-  const description = rawDescription ? unquoteValue(rawDescription) : PLACEHOLDER_DESCRIPTION;
+  const description = rawDescription || PLACEHOLDER_DESCRIPTION;
   const line = truncateIndexLine(formatIndexLine(title, file, description));
 
   const parsed = parseIndexLine(line);

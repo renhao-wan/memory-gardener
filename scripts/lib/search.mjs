@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseFrontmatter, unquoteValue } from './canonical.mjs';
+import { parseFrontmatter } from './canonical.mjs';
 
 const MEMORY_MD = 'MEMORY.md';
 const SNIPPET_RADIUS = 40;
@@ -115,11 +115,12 @@ export function searchMemoryDirs(dirs, keyword) {
       }
 
       const { frontmatter, body } = parseFrontmatter(text);
+      // parseFrontmatter 已剥过一次引号，这里不能再剥（会吃掉 `'"x"'` 的内层引号）。
       const name = nonEmpty(frontmatter.name)
-        ? unquoteValue(frontmatter.name.trim())
+        ? frontmatter.name.trim()
         : file.replace(/\.md$/i, '');
       const description = nonEmpty(frontmatter.description)
-        ? unquoteValue(frontmatter.description.trim())
+        ? frontmatter.description.trim()
         : '';
       const meta = readMeta(frontmatter);
 
@@ -133,8 +134,8 @@ export function searchMemoryDirs(dirs, keyword) {
         dir,
         file,
         name,
-        type: nonEmpty(meta.type) ? unquoteValue(meta.type.trim()) : null,
-        as_of: nonEmpty(meta.as_of) ? unquoteValue(meta.as_of.trim()) : null,
+        type: nonEmpty(meta.type) ? meta.type.trim() : null,
+        as_of: nonEmpty(meta.as_of) ? meta.as_of.trim() : null,
         description,
         snippets,
       });

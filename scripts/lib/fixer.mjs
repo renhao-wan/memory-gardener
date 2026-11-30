@@ -10,7 +10,6 @@ import {
   parseFrontmatter,
   formatIndexLine,
   truncateIndexLine,
-  unquoteValue,
   detectEol,
   PLACEHOLDER_DESCRIPTION,
 } from './canonical.mjs';
@@ -29,10 +28,11 @@ function readFileDescription(memoryDir, file) {
     if (!statSync(path).isFile()) return null;
     const text = readFileSync(path, 'utf8');
     const { frontmatter } = parseFrontmatter(text);
+    // parseFrontmatter 已剥过一次引号，不能再剥，否则 `'"x"'` 会丢内层引号。
     const rawDescription =
       typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '';
     return {
-      description: rawDescription ? unquoteValue(rawDescription) : PLACEHOLDER_DESCRIPTION,
+      description: rawDescription || PLACEHOLDER_DESCRIPTION,
       // 标题固定用文件名：同轮还会把 frontmatter 的 name 改成文件名，
       // 若这里用旧 name，索引会写下一个永久解析不到正确名字的标题（I-1）。
       title: file.replace(/\.md$/i, ''),

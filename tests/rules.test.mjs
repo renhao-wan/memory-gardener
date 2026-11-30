@@ -540,3 +540,15 @@ test('wikilink 带 #锚点时不误报断链，真断链仍报', (t) => {
   assert.equal(broken.length, 1);
   assert.match(broken[0].message, /missing#x/);
 });
+
+test('嵌套引号的描述不被二次剥引号（索引补行保留内层引号）', (t) => {
+  // parseFrontmatter 已剥一层；rules/fixer/search 若再剥一层，`'"x"'` 会变成 `x`。
+  const dir = makeDir(t, {
+    'a.md': '---\nname: a\ndescription: \'"x"\' \nmetadata:\n  type: feedback\n---\n',
+  });
+  const orphan = collectFindings(dir).find((f) => f.rule === 'index-orphan');
+  assert.ok(orphan?.fixable);
+  applyFixes(dir, collectFindings(dir));
+  const md = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  assert.ok(md.includes('"x"'), `索引行应保留内层引号：${md}`);
+});

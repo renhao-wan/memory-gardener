@@ -156,3 +156,12 @@ test('memory 目录不存在时各命令静默成功', () => {
   assert.equal(run('tidy.mjs', ['--memory-dir', missing]).code, 0);
   assert.equal(run('stale.mjs', ['--memory-dir', missing]).code, 0);
 });
+
+test('静态 fixture tests/fixtures/sample 本身符合规范（只读断言）', () => {
+  // 该目录是长期保留的规范样例，供人工对照；这里锁住它不腐坏。
+  const dir = join(root, 'tests', 'fixtures', 'sample');
+  const r = run('tidy.mjs', ['--memory-dir', dir, '--json']);
+  const parsed = JSON.parse(r.out);
+  assert.equal(parsed.ok, true, '样例 fixture 不应有 error');
+  assert.deepEqual(parsed.results[0].changes, [], '只读检查不应产生改动');
+});

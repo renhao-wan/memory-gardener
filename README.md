@@ -10,7 +10,7 @@ Claude 写 memory 时，`PostToolUse` hook 会检查格式，发现问题通过 
 
 检查项：frontmatter 完整性（`name` / `description` / `metadata.type`）、`type` 是否四选一、project 类是否有合法的 `as_of`、`name` 是否等于文件名且为 kebab-case、索引行是否超 150 字符、索引断链与孤儿、`[[wikilink]]` 目标是否存在。
 
-同一会话内同一文件的同一问题提示超过 2 次后自动静默，避免反复刷屏。
+同一会话内同一文件的同一问题提示 2 次后自动静默，避免反复刷屏。
 
 ## 手动
 
