@@ -1,20 +1,28 @@
 #!/usr/bin/env node
 import { join } from 'node:path';
 import { searchMemoryDirs } from './lib/search.mjs';
-import { resolveScope, personalMemoryDir, hasMemoryContent } from './lib/store.mjs';
+import { resolveScope, personalMemoryDir, userRulesDir, hasMemoryContent } from './lib/store.mjs';
 
 const USAGE =
   '用法：recall <关键词> [--all | --scope project|user|all] [--memory-dir <目录>] [--]';
 
-// 默认范围是「当前项目 + personal store」。
-// resolveScope 的 project 只返回项目目录，这里把 personal 显式并进来；
-// personal 无内容时不加入，避免多查一个空目录。显式 --memory-dir 仍只查指定目录。
+// 默认范围是「当前项目 + 全局」。全局有两个位置：
+// - ~/.claude/rules/：Claude Code 每次会话都会加载的共享规则，promote 的目标；
+// - ~/.claude/memory/personal/：插件早期版本 promote 的落点，Claude Code 并不会读取，
+//   但旧数据还在，保留纳入搜索，等用户迁移或自行清理。
+// resolveScope 的 project 只返回项目目录，这里把全局目录显式并进来；
+// 无内容时不加入，避免多查空目录。显式 --memory-dir 仍只查指定目录。
 function resolveRecallDirs({ scope, memoryDir }) {
   const { dirs } = resolveScope({ scope, memoryDir });
-  if (memoryDir || scope !== 'project') return dirs;
-  const personal = personalMemoryDir();
-  if (!hasMemoryContent(personal) || dirs.includes(personal)) return dirs;
-  return [...dirs, personal];
+  if (memoryDir) return dirs;
+  const extras = [];
+  if (scope === 'project') {
+    const personal = personalMemoryDir();
+    if (hasMemoryContent(personal)) extras.push(personal);
+  }
+  const rules = userRulesDir();
+  if (hasMemoryContent(rules)) extras.push(rules);
+  return [...dirs, ...extras.filter((dir) => !dirs.includes(dir))];
 }
 
 // 需要取值的选项；其余 `--xxx` 一律视为无值开关。

@@ -15,8 +15,8 @@ allowed-tools: Read
 
 | 参数 | 输出 |
 |---|---|
-| 空 | 入口页：自动检查 + 六命令表 + 场景路由 |
-| `tidy` / `normalize` / `recall` / `capture` / `promote` / `stale` | 该命令的详情页 |
+| 空 | 入口页：自动检查 + 七命令表 + 场景路由 |
+| `tidy` / `normalize` / `recall` / `capture` / `promote` / `stale` / `migrate` | 该命令的详情页 |
 | 其他 | 回退入口页，末尾列出可用命令名 |
 
 ## 入口页
@@ -32,7 +32,7 @@ memory-gardener
        索引链接、正文 [[链接]]。
   正文重复、空正文、表格损坏只在 tidy 里报，不打断写入。
 
-六个命令
+七个命令
   日常
     /memory-gardener:tidy        检查并直接修掉能机械修复的问题
     /memory-gardener:recall      按关键词搜记忆
@@ -41,8 +41,16 @@ memory-gardener
     /memory-gardener:normalize   把旧记忆迁移成统一格式（默认只看不改）
     /memory-gardener:promote     找出跨项目重复的偏好，建议合成全局一条
     /memory-gardener:stale       列出可能已过时的记忆，供复核
+    /memory-gardener:migrate     把旧版 promote 写进 personal 目录的记忆搬到真正生效的位置
   帮助
-    /memory-gardener:help [tidy|normalize|recall|capture|promote|stale]
+    /memory-gardener:help [tidy|normalize|recall|capture|promote|stale|migrate]
+
+全局记忆放在哪
+  Claude Code 的 auto memory 只加载当前项目的 ~/.claude/projects/<项目>/memory/，
+  没有任何「全局 memory」目录。要让一条偏好在所有项目都生效，唯一的办法是写成
+  ~/.claude/rules/*.md（用户级规则，每次会话自动加载）。promote 写的就是这里。
+  ~/.claude/memory/personal/ 是插件早期版本自造的落点，Claude Code 不读它；
+  如果那里有旧数据，用 /memory-gardener:migrate 搬过来。
 
 tidy 和 normalize 怎么分
   分界线是「改不改文件名」。
@@ -58,6 +66,7 @@ tidy 和 normalize 怎么分
   文件名或字段不统一      → normalize
   同一条偏好记了好几个项目 → promote
   不确定某些记忆还准不准  → stale
+  personal 目录里的记忆没生效 → migrate
 
 第一次使用
   存量记忆先跑 /memory-gardener:normalize 看一遍计划，确认改名列表后加 --apply；
@@ -75,7 +84,8 @@ tidy 和 normalize 怎么分
 4. **跨项目重复** → `promote`。
 5. **怀疑内容过时** → `stale`。
 6. **想记新东西** → `capture`。
-7. 仍然判断不了 → 说明各个命令的边界，让用户自己选，不要替他选。
+7. **personal 目录里的记忆读完没被加载** → `migrate`。
+8. 仍然判断不了 → 说明各个命令的边界，让用户自己选，不要替他选。
 
 ## 命令详情页
 
@@ -161,11 +171,31 @@ tidy 和 normalize 怎么分
 /memory-gardener:promote [--threshold 0.8]
 
 做什么
-  找出在 ≥2 个项目里重复出现的 feedback 记忆，建议提升为全局。
+  找出在 ≥2 个项目里重复出现的 feedback 记忆，建议提升为一条全局规则。
+
+写到哪里
+  ~/.claude/rules/<name>.md，只写正文，不带 memory 的 frontmatter。
+  这是 Claude Code 唯一会在所有项目自动加载的目录。
 
 注意
   只发现和提议，不自动合并、不自动删除。
   合并哪一版、要不要删原文件，都由你逐条决定。
+```
+
+### migrate
+
+```text
+/memory-gardener:migrate [--apply]
+
+做什么
+  把早期版本写进 ~/.claude/memory/personal/ 的记忆迁移到 ~/.claude/rules/。
+  那批记忆从来没被 Claude Code 加载过——auto memory 只读当前项目的 memory 目录。
+
+会迁
+  type 为 user 或 feedback 的条目；project 和 reference 跳过，它们跟着具体项目走。
+
+注意
+  默认只预览，加 --apply 才执行；每个源文件删除前都备份为 .bak-<时间戳>。
 ```
 
 ### stale
@@ -186,7 +216,7 @@ tidy 和 normalize 怎么分
 
 ## 通用约束
 
-- 不运行任何执行脚本，包括 tidy、normalize、stale、promote、recall
+- 不运行任何执行脚本，包括 tidy、normalize、stale、promote、recall、migrate
 - 不读用户的记忆文件，只回答插件怎么用
 - 不显示绝对路径
 - 用户问的是「某条记忆该怎么写」这类格式问题，指向 `${CLAUDE_PLUGIN_ROOT}/references/canonical-form.md`，不要凭印象复述

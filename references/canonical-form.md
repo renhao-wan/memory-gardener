@@ -2,6 +2,8 @@
 
 memory-gardener 认定的唯一合规格式。guard、tidy、normalize、stale、recall 都以它为准。
 
+这里说的是 **auto memory** 文件（`~/.claude/projects/<项目>/memory/`）。跨项目共享的偏好不放在 memory 里，而是写成用户级规则 `~/.claude/rules/*.md`——那份文件只有正文，没有下面的 frontmatter（Claude Code 加载规则时会剥掉 frontmatter），由 `promote` 和 `migrate` 负责写入。
+
 ## 文件命名
 
 kebab-case，与 frontmatter 的 `name` 完全一致。合法形态是小写字母数字、单词间单个连字符、首尾无连字符（正则 `^[a-z0-9]+(-[a-z0-9]+)*$`）。

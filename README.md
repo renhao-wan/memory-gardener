@@ -82,11 +82,18 @@ Claude 每次写记忆，插件都会当场检查一遍格式。有问题直接�
 | `/memory-gardener:normalize` | 把旧的记忆文件迁移成统一格式；默认只给方案，你同意后才动手 |
 | `/memory-gardener:recall <关键词>` | 在当前项目和全局记忆里搜 |
 | `/memory-gardener:capture <内容>` | 按规范记下一条新记忆，类型和文件名由 Claude 判断 |
-| `/memory-gardener:promote` | 找出在好几个项目里重复出现的偏好，建议合成一条全局的 |
+| `/memory-gardener:promote` | 找出在好几个项目里重复出现的偏好，写成一条全局规则 |
+| `/memory-gardener:migrate` | 把旧版 promote 写错位置的记忆搬到 `~/.claude/rules/` |
 | `/memory-gardener:stale` | 列出可能已经过时的记忆，供你复核 |
 | `/memory-gardener:help [命令名]` | 列出命令和适用场景；带上命令名看详情 |
 
 命令后面可以接自然语言，例如「所有项目」会被翻译成跨项目范围。
+
+### 全局记忆放在哪
+
+Claude Code 的 auto memory **只有项目级**：它只加载 `~/.claude/projects/<项目>/memory/`，没有任何「全局 memory」目录。要让一条偏好在所有项目都生效，唯一的位置是 `~/.claude/rules/*.md`——用户级规则，每次会话自动加载。
+
+`promote` 写的就是那里，文件里只放正文，不放 memory 的 frontmatter（规则文件在加载时 frontmatter 会被剥掉）。早期版本误把提炼结果写进 `~/.claude/memory/personal/`，那个目录 Claude Code 从不读取；`/memory-gardener:migrate` 负责把旧数据搬过来。
 
 `tidy` 和 `normalize` 的分界线是**改不改文件名**：`tidy` 认为文件名是对的，只把 frontmatter 的 `name` 对齐到文件名；`normalize` 认为文件名可能是旧的，先改名再让字段跟上。所以像 `feedback_xxx.md` 这种下划线命名的文件，`tidy` 永远修不掉，只有 `normalize` 能处理。文件名已经是规范格式之后，日常维护只用 `tidy` 就够了。
 
@@ -100,7 +107,7 @@ Claude 每次写记忆，插件都会当场检查一遍格式。有问题直接�
 - `tidy` 改写记忆文件本身（比如修正 `name`）之前，同样单独备份；
 - `normalize` 默认只看不改，加 `--apply` 才真正动手，而且每个被改的文件都单独备份；
 - 改名时，索引链接和正文里的 `[[链接]]` 会一次性同步改好，不会留下断链；
-- 任何时候都不会删你的记忆，也不会自动合并两条记忆——这些判断只交给你；
+- 任何时候都不会删你的记忆，也不会自动合并两条记忆——这些判断只交给你；`migrate` 搬走源文件前必定先备份；
 - `stale` 只列出来，不改不删。
 
 `normalize` 只使用记忆里已经写好的 `as_of`，不会从正文或修改时间里猜——事实是哪天成立，只有你知道。

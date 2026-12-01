@@ -213,6 +213,26 @@ test('recall CLI：默认范围包含 personal store', (t) => {
   assert.match(r.stdout, /personal-pref/);
 });
 
+test('recall CLI：默认范围包含 ~/.claude/rules（promote 的新落点）', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'mg-recall-rules-'));
+  const home = join(root, 'home');
+  const cwd = join(root, 'proj');
+  const rules = join(home, '.claude', 'rules');
+  mkdirSync(rules, { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+  // 规则文件不带 frontmatter，只有正文。
+  writeFileSync(join(rules, 'explanation-style.md'), '解释先从使用者视角讲，rules-only-kw。\n');
+  const projectMem = join(root, 'projects', encodeProjectPath(cwd), 'memory');
+  mkdirSync(projectMem, { recursive: true });
+  writeFileSync(join(projectMem, 'p.md'), '---\nname: project-note\ndescription: 项目内条目\n---\n');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = { CLAUDE_PROJECTS_DIR: join(root, 'projects'), HOME: home, USERPROFILE: home };
+  const r = runRecall(['rules-only-kw'], env, cwd);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /rules/);
+});
+
 test('recall CLI：personal 为空时默认范围不因缺失报错', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'mg-recall-nopersonal-'));
   const home = join(root, 'home');

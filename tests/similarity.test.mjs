@@ -222,6 +222,38 @@ test('promote 无候选时友好退出', (t) => {
   assert.match(res.stdout, /没有发现跨项目重复的 feedback 记忆/);
 });
 
+test('promote 的落点是 ~/.claude/rules，不是插件自造的 personal 目录', (t) => {
+  // 回归：曾建议写入 ~/.claude/memory/personal/，而 Claude Code 只加载
+  // ~/.claude/projects/<project>/memory/，提炼出来的偏好实际无人读取。
+  const root = mkdtempSync(join(tmpdir(), 'mg-promote-target-'));
+  const home = join(root, 'home');
+  mkdirSync(home, { recursive: true });
+  for (const [proj, file, name, desc] of [
+    ['D--projects-MatrixHub', 'feedback_business_explanation_style.md', 'feedback_business_explanation_style', REAL_A],
+    ['C--Users-Lenovo-Desktop-----', 'feedback-explanation-style.md', 'feedback-explanation-style', REAL_B],
+  ]) {
+    const dir = join(root, proj, 'memory');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, file), FM(name, desc));
+  }
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+
+  const env = { ...process.env, CLAUDE_PROJECTS_DIR: root, HOME: home, USERPROFILE: home };
+  const res = spawnSync(process.execPath, [PROMOTE, '--scope', 'all'], { encoding: 'utf8', env });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /建议合并写入/);
+  assert.ok(
+    res.stdout.includes(join('.claude', 'rules')),
+    `落点应指向 ~/.claude/rules，实际输出：${res.stdout}`,
+  );
+  assert.ok(!res.stdout.includes(join('.claude', 'memory', 'personal')), '不应再指向 personal 目录');
+
+  const parsed = JSON.parse(
+    spawnSync(process.execPath, [PROMOTE, '--scope', 'all', '--json'], { encoding: 'utf8', env }).stdout,
+  );
+  assert.equal(parsed.target, join(home, '.claude', 'rules'));
+});
+
 test('promote --threshold 参数错误时退出码 2', (t) => {
   const res = spawnSync(process.execPath, [PROMOTE, '--threshold', 'abc'], { encoding: 'utf8' });
   assert.equal(res.status, 2);

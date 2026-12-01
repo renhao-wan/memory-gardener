@@ -12,9 +12,11 @@ argument-hint: "<关键词> [--all]"
 
 | 用户说 | 脚本参数 |
 |---|---|
-| （给关键词） | `<关键词>`（默认范围：当前项目 + personal store） |
+| （给关键词） | `<关键词>`（默认范围：当前项目 + 全局规则 + 旧 personal 目录） |
 | 「所有项目」「全部项目」 | 加 `--all` |
 | 「个人信息」「全局记忆」 | 加 `--scope user` |
+
+默认范围里的「全局」指 `~/.claude/rules/`（promote 的落点，Claude Code 每次会话都会加载）和 `~/.claude/memory/personal/`（插件早期版本的旧落点，Claude Code 不读，但旧数据仍在这里，所以保留搜索）。
 
 关键词可能以 `-` 开头（如 `-Xmx`），此时用 `--` 分隔：`recall.mjs -- -Xmx`。
 

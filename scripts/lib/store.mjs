@@ -34,9 +34,22 @@ export function projectMemoryDir(cwd, projectsRoot = defaultProjectsRoot()) {
   return join(root, encodeProjectPath(cwd), 'memory');
 }
 
+// 历史位置。Claude Code 不读这里（它只加载 ~/.claude/projects/<项目>/memory/ 和
+// ~/.claude/rules/），promote 已改写到 userRulesDir。保留这个函数是为了：
+// 1) recall 仍能搜到迁移前留下的旧记忆；2) migrate 有明确的源目录。
+// 注意 ~/.claude/memory/personal 在 Claude Code 内部另有用途（账号级 memory store，
+// 需要登录与额外配置才启用），不能把自定义内容放在那里指望被加载。
 export function personalMemoryDir(homeDir = homedir()) {
   const home = homeDir ?? homedir();
   return join(home, '.claude', 'memory', 'personal');
+}
+
+// 用户级规则目录：Claude Code 每次会话都会把 ~/.claude/rules/*.md 加载进上下文，
+// 是所有项目共享偏好的唯一官方落点。规则文件没有 memory frontmatter，
+// 即使写了也会在加载时被剥掉，所以迁移与 promote 都应写成纯正文。
+export function userRulesDir(homeDir = homedir()) {
+  const home = homeDir ?? homedir();
+  return join(home, '.claude', 'rules');
 }
 
 // 目录存在且至少有一个 .md 文件才算「有内容」；recall 也用它判断 personal 是否要纳入默认范围。

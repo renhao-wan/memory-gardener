@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { resolveScope, personalMemoryDir } from './lib/store.mjs';
+import { resolveScope, userRulesDir } from './lib/store.mjs';
 import { findPromotionCandidates, DEFAULT_THRESHOLD } from './lib/similarity.mjs';
 
 const USAGE =
@@ -46,7 +46,9 @@ if (thresholdArg !== undefined) {
 const { dirs, kind } = resolveScope({ scope, memoryDir });
 // --memory-dir 只给一个目录，跨项目无从谈起；这里仍照常运行，只是通常得到空结果。
 const { groups } = findPromotionCandidates(dirs, { threshold });
-const target = personalMemoryDir();
+// 落点是用户级规则目录，不是 memory 目录：只有 ~/.claude/rules/*.md 会被
+// Claude Code 在所有项目里加载。写进任何 memory 目录都只在单个项目生效。
+const target = userRulesDir();
 
 function suggestionName(items) {
   const names = items.map((it) => it.name).sort();
