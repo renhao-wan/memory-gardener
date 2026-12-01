@@ -35,12 +35,19 @@ memory-gardener
     /memory-gardener:tidy        检查并直接修掉能机械修复的问题
     /memory-gardener:recall      按关键词搜记忆
     /memory-gardener:capture     按规范记下一条新记忆
-  存量整理
+  存量整理（一次性）
     /memory-gardener:normalize   把旧记忆迁移成统一格式（默认只看不改）
     /memory-gardener:promote     找出跨项目重复的偏好，建议合成全局一条
     /memory-gardener:stale       列出可能已过时的记忆，供复核
   帮助
     /memory-gardener:help [tidy|normalize|recall|capture|promote|stale]
+
+tidy 和 normalize 怎么分
+  分界线是「改不改文件名」。
+    tidy       认为文件名是对的，只把 frontmatter 的 name 对齐到文件名。
+    normalize  认为文件名可能是旧的，先改名，再让 name/description/type/as_of 跟上。
+  所以 feedback_xxx.md 这种下划线文件名，tidy 永远修不掉（会报 name 不是连字符格式），
+  只有 normalize 能处理。已经是规范格式之后，日常只用 tidy。
 
 不知道该用哪个
   记忆乱了、有报错        → tidy
@@ -51,8 +58,9 @@ memory-gardener
   不确定某些记忆还准不准  → stale
 
 第一次使用
-  先跑一次 /memory-gardener:tidy。它会把能自动修的都修好；
-  如果显示「无问题」，之后就几乎不用管，自动检查会兜住新写入。
+  存量记忆先跑 /memory-gardener:normalize 看一遍计划，确认改名列表后加 --apply；
+  再跑 /memory-gardener:tidy 收拾索引。之后日常维护只需要 tidy，
+  新写入由自动检查兜住。格式本来就规范的目录，normalize 会直接说「无需迁移」。
 ```
 
 ## 场景路由
@@ -61,7 +69,7 @@ memory-gardener
 
 1. **想改记忆内容** → 不是本插件的职责，直接做；改完自动检查会生效。
 2. **想找记忆** → `recall`。
-3. **记忆格式不一致或报错** → 能机械修的走 `tidy`；涉及改名和字段迁移的走 `normalize`。
+3. **记忆格式不一致或报错** → 先看文件名：非连字符命名（`feedback_xxx.md`）或需要补字段的执行 `normalize`；文件名已规范的，用 `tidy` 修索引。
 4. **跨项目重复** → `promote`。
 5. **怀疑内容过时** → `stale`。
 6. **想记新东西** → `capture`。
@@ -83,9 +91,10 @@ memory-gardener
 不会修（会列出来让你处理）
   name 不是连字符格式、缺 as_of 或 as_of 日期非法、缺 description、type 非法、
   断掉的 [[链接]]、同目录内描述重复。这些都需要人判断，tidy 只负责报告。
+  其中 name 不是连字符格式（如 feedback_xxx.md）要跑 normalize，tidy 不碰文件名。
 
 安全
-  改 MEMORY.md 前留 .bak-<时间戳> 备份。不删记忆、不合并条目。
+  改 MEMORY.md 或记忆文件的 name 前，都留 .bak-<时间戳> 备份。不删记忆、不合并条目。
 ```
 
 ### normalize
@@ -96,6 +105,7 @@ memory-gardener
 做什么
   把旧格式的记忆迁移成统一格式：改文件名、补 frontmatter。
   默认只输出计划，看到并同意改名列表后才加 --apply。
+  它是 tidy 的前置步骤：把文件名理顺之后，日常维护就只需要 tidy。
 
 会改
   feedback_xxx.md → feedback-xxx.md；无类型前缀的文件按 frontmatter 或文件名推断；

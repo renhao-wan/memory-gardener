@@ -24,10 +24,12 @@ argument-hint: "[--scope all]"
 2. 把输出原样贴给用户。
 3. 有「已修复 N 处」时，用一句话说明改了什么。
 4. 若退出码为 1（仍有 error），列出需要人工处理的部分——这些是 tidy 刻意不自动修的（如 `name` 非 kebab、缺 `as_of`）。
+5. 出现 `name-not-kebab`（文件名不是连字符格式，如 `feedback_xxx.md`）时，明确告诉用户：这条 tidy 修不了，要跑 `normalize`。tidy 只把 frontmatter 的 `name` 对齐到文件名，从不改文件名；而这类文件名本身不合规，只有 `normalize` 会把文件改名并同步链接。
 
 ## 边界
 
 - tidy 会写盘：修改索引行和 frontmatter 的 `name`。它**不会**删除记忆文件、不会合并条目、不会判断内容过时。
+- tidy 与 normalize 不是平级的两套修复：**tidy 的立场是「文件名是对的」**，所以 name 不一致时改 name 去迁就文件名；**normalize 的立场是「文件名可能是旧的」**，先改名再让 frontmatter 跟上。已经是规范格式的记忆，daily 维护只用 tidy。
 - 用户想处理文件名迁移时，引导到 `normalize`；想找出过时记忆，引导到 `stale`。
 
 不要额外复述规则，用户要的是结果。
