@@ -337,3 +337,53 @@ test('M-3 MEMORY.md 的 BOM 写回后保留', (t) => {
   assert.ok(md.startsWith(BOM), 'BOM 应保留');
   assert.equal(md, `${BOM}- [A](a.md) — 描述\n- [orphan](orphan.md) — 孤儿\n`);
 });
+
+test('applyFixes 把超长 description 截到 150 码点并备份', (t) => {
+  const long = '长'.repeat(200);
+  const dir = makeDir(t, {
+    'a.md': `---\nname: a\ndescription: ${long}\nmetadata:\n  type: feedback\n---\n\n正文\n`,
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+  });
+  applyFixes(dir, collectFindings(dir));
+  const text = readFileSync(join(dir, 'a.md'), 'utf8');
+  const desc = text.match(/^description: (.*)$/m)[1];
+  assert.equal([...desc].length, 150);
+  assert.ok(readdirSync(dir).some((f) => f.startsWith('a.md.bak-')), '应生成备份');
+});
+
+test('applyFixes 同轮改 name 与 description 只写一次盘、只备份一次', (t) => {
+  const dir = makeDir(t, {
+    'a.md': `---\nname: wrong\ndescription: ${'长'.repeat(200)}\nmetadata:\n  type: feedback\n---\n\n正文\n`,
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+  });
+  const { changes } = applyFixes(dir, collectFindings(dir));
+  assert.ok(changes.some((c) => c.rule === 'name-mismatch'));
+  assert.ok(changes.some((c) => c.rule === 'description-too-long'));
+  const text = readFileSync(join(dir, 'a.md'), 'utf8');
+  assert.ok(text.includes('name: a\n'), text);
+  assert.equal([...text.match(/^description: (.*)$/m)[1]].length, 150);
+  assert.equal(readdirSync(dir).filter((f) => f.startsWith('a.md.bak-')).length, 1, '只备份一次');
+});
+
+test('applyFixes 删除重复索引行，保留第一次出现的那行', (t) => {
+  const dir = makeDir(t, {
+    'a.md': FM('a'),
+    'MEMORY.md': '- [A](a.md) — 第一条\n- [A](a.md) — 第二条\n',
+  });
+  const { changes } = applyFixes(dir, collectFindings(dir));
+  assert.ok(changes.some((c) => c.rule === 'index-duplicate' && c.line === 2));
+  const md = readFileSync(join(dir, 'MEMORY.md'), 'utf8');
+  assert.equal(md.trim().split('\n').length, 1);
+  assert.ok(md.includes('第一条'));
+  assert.ok(!md.includes('第二条'));
+});
+
+test('applyFixes 不改正文里的 description 行', (t) => {
+  const dir = makeDir(t, {
+    'a.md': `---\nname: a\ndescription: ${'长'.repeat(200)}\nmetadata:\n  type: feedback\n---\n\ndescription: 正文里的示意\n`,
+    'MEMORY.md': '- [A](a.md) — 描述\n',
+  });
+  applyFixes(dir, collectFindings(dir));
+  const text = readFileSync(join(dir, 'a.md'), 'utf8');
+  assert.ok(text.includes('description: 正文里的示意'));
+});

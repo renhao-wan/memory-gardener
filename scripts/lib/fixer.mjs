@@ -10,6 +10,7 @@ import {
   parseFrontmatter,
   formatIndexLine,
   truncateIndexLine,
+  truncateDescription,
   detectEol,
   PLACEHOLDER_DESCRIPTION,
 } from './canonical.mjs';
@@ -104,6 +105,26 @@ function replaceFrontmatterName(text, correct) {
   );
 }
 
+// 只替换围栏内顶层的 description 行，正文里的 `description:` 不动；引号键与 BOM 一并兼容。
+// 用于把超长描述截到规范上限，避免「索引短、frontmatter 长」的语义分裂。
+function replaceFrontmatterDescription(text, correct) {
+  const bom = text.startsWith(BOM) ? BOM : '';
+  const body = bom ? text.slice(BOM.length) : text;
+  const open = /^---[ \t]*\r?\n/.exec(body);
+  if (!open) return null;
+  const rest = body.slice(open[0].length);
+  const close = /^---[ \t]*\r?$/m.exec(rest);
+  if (!close) return null;
+
+  const rawFm = rest.slice(0, close.index);
+  const nextFm = rawFm.replace(
+    /^(?:"description"|'description'|description)[ \t]*:[^\r\n]*/m,
+    `description: ${correct}`,
+  );
+  if (nextFm === rawFm) return null;
+  return bom + body.slice(0, open[0].length) + nextFm + rest.slice(close.index);
+}
+
 // 计算 MEMORY.md 的目标内容，不写盘。返回需要上报的 changes 与是否真的要写。
 // 写盘放在 .md 修复全部成功之后（I-3），失败时用户看到的 changes 一定是已落盘的。
 function planMemoryWrite(memoryDir, { createMemoryMd, lineFixes, orphans }) {
@@ -131,6 +152,17 @@ function planMemoryWrite(memoryDir, { createMemoryMd, lineFixes, orphans }) {
     const lineNo = i + 1;
     const here = lineFixes.filter((f) => f.line === lineNo);
 
+    // 重复索引行整行删除：保留第一次出现的那行，后续的都去掉。
+    if (here.some((f) => f.rule === 'index-duplicate')) {
+      changes.push({
+        rule: 'index-duplicate',
+        file: MEMORY_MD,
+        line: lineNo,
+        before: line,
+        after: null,
+      });
+      continue;
+    }
     if (here.some((f) => f.rule === 'index-target-missing')) {
       changes.push({
         rule: 'index-target-missing',
@@ -198,8 +230,17 @@ export function applyFixes(memoryDir, findings) {
     const memory = planMemoryWrite(memoryDir, { createMemoryMd, lineFixes, orphans });
 
     // 先改所有 .md 文件；任何一步写失败都会在 MEMORY.md 之前中止。
-    for (const f of fixes.filter((x) => x.rule === 'name-mismatch')) {
-      const path = join(memoryDir, f.file);
+    // 同一文件可能同时命中 name-mismatch 与 description-too-long，按文件分组一次写完，
+    // 避免两次备份、两次写盘后前一次的改动被覆盖。
+    const byFile = new Map();
+    for (const f of fixes) {
+      if (f.rule !== 'name-mismatch' && f.rule !== 'description-too-long') continue;
+      if (!byFile.has(f.file)) byFile.set(f.file, []);
+      byFile.get(f.file).push(f);
+    }
+
+    for (const [file, fileFixes] of byFile) {
+      const path = join(memoryDir, file);
       let original;
       try {
         if (!statSync(path).isFile()) continue;
@@ -207,18 +248,37 @@ export function applyFixes(memoryDir, findings) {
       } catch {
         continue;
       }
-      const correct = f.file.replace(/\.md$/i, '');
-      const fixed = replaceFrontmatterName(original, correct);
-      if (fixed !== null && fixed !== original) {
+
+      let next = original;
+      const applied = [];
+      // 先把 name 改好，再在结果上截 description——两者改的是不同行，顺序无关，
+      // 但统一在同一个字符串上叠加，最后只写一次盘。
+      if (fileFixes.some((f) => f.rule === 'name-mismatch')) {
+        const correct = file.replace(/\.md$/i, '');
+        const fixed = replaceFrontmatterName(next, correct);
+        if (fixed !== null && fixed !== next) {
+          next = fixed;
+          applied.push({ rule: 'name-mismatch', file, before: null, after: `name: ${correct}` });
+        }
+      }
+      if (fileFixes.some((f) => f.rule === 'description-too-long')) {
+        const { frontmatter } = parseFrontmatter(next);
+        const rawDesc = typeof frontmatter.description === 'string' ? frontmatter.description : '';
+        const shortened = truncateDescription(rawDesc.trim());
+        if (shortened && shortened !== rawDesc.trim()) {
+          const fixed = replaceFrontmatterDescription(next, shortened);
+          if (fixed !== null && fixed !== next) {
+            next = fixed;
+            applied.push({ rule: 'description-too-long', file, before: null, after: `description: ${shortened}` });
+          }
+        }
+      }
+
+      if (next !== original) {
         // 先备份再写：这一步改的是用户数据文件，不是索引。
-        backupFile(memoryDir, f.file, stamp);
-        writeFileSync(path, fixed, 'utf8');
-        changes.push({
-          rule: 'name-mismatch',
-          file: f.file,
-          before: f.message,
-          after: `name: ${correct}`,
-        });
+        backupFile(memoryDir, file, stamp);
+        writeFileSync(path, next, 'utf8');
+        changes.push(...applied);
       }
     }
 

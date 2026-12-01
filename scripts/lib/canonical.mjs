@@ -2,6 +2,9 @@ export const TYPES = ['user', 'feedback', 'project', 'reference'];
 // 文件名/name 的合法形态：小写字母数字，单词间单个连字符，首尾无连字符。
 export const KEBAB_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const INDEX_LINE_MAX = 150;
+// description 是索引行的主要来源，规范上限同样是 150 字符；单独成常量，
+// 因为索引行还要容纳 `- [标题](文件) — ` 前缀，两者将来可能分化。
+export const DESCRIPTION_MAX = 150;
 export const PLACEHOLDER_DESCRIPTION = '（待补充描述）';
 export const AS_OF_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const TYPE_REQUIRES_AS_OF = new Set(['project']);
@@ -137,6 +140,14 @@ export function isValidDate(str) {
 
 export function charLength(text) {
   return [...text].length;
+}
+
+// 把 description 截到 DESCRIPTION_MAX 码点以内，不切断代理对。
+// 超长的索引行已有截断逻辑，但 description 本身超长会让「索引短、frontmatter 长」
+// 语义分裂；tidy 直接把它也截齐。
+export function truncateDescription(text) {
+  if (charLength(text) <= DESCRIPTION_MAX) return text;
+  return [...text].slice(0, DESCRIPTION_MAX).join('');
 }
 
 export function detectEol(text) {
