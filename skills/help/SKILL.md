@@ -27,8 +27,10 @@ memory-gardener
 装好就自动生效
   Claude 每次写记忆都会当场检查格式，有问题直接告诉它去补正。
   同一个问题提示两次后不再重复提示。
-  覆盖：字段完整性、type 取值、project 的 as_of、name 与文件名一致、
-       索引行长、索引链接、正文 [[链接]]。
+  覆盖：字段完整性、type 取值、文件名前缀与 type 一致、project 的 as_of、
+       description 长度与占位、name 与文件名一致、索引行长、重复索引、
+       索引链接、正文 [[链接]]。
+  正文重复、空正文、表格损坏只在 tidy 里报，不打断写入。
 
 六个命令
   日常
@@ -89,12 +91,17 @@ tidy 和 normalize 怎么分
   超长的索引行、指向不存在文件的索引行、漏进索引的条目、缺 MEMORY.md、name 与文件名不一致。
 
 不会修（会列出来让你处理）
-  name 不是连字符格式、缺 as_of 或 as_of 日期非法、缺 description、type 非法、
-  断掉的 [[链接]]、同目录内描述重复。这些都需要人判断，tidy 只负责报告。
+  name 不是连字符格式、缺 as_of 或 as_of 日期非法、as_of 是未来日期、
+  缺 description、description 是占位文本、type 非法、文件名前缀与 type 不一致、
+  断掉的 [[链接]]、同目录内描述重复、正文为空、正文段落重复、表格结构损坏。
+  这些都需要人判断，tidy 只负责报告。
   其中 name 不是连字符格式（如 feedback_xxx.md）要跑 normalize，tidy 不碰文件名。
 
+会修
+  超长 description 截到 150 字符；重复的索引行只保留第一次出现的那条。
+
 安全
-  改 MEMORY.md 或记忆文件的 name 前，都留 .bak-<时间戳> 备份。不删记忆、不合并条目。
+  改 MEMORY.md 或记忆文件前，都留 .bak-<时间戳> 备份。不删记忆、不合并条目、不改正文内容。
 ```
 
 ### normalize

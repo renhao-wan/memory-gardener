@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Local marketplace for the memory-gardener plugin",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "plugins": [
     {
       "name": "memory-gardener",
       "description": "Keep Claude Code auto memory consistent: automatic guard on write, plus tidy, normalize, recall, capture, promote and stale commands.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "source": "./",
       "strict": false
     }
